@@ -3,3 +3,4 @@ bin/
 *.db-*
 node_modules/
 .DS_Store
+dev/demo.env

@@ -55,6 +55,14 @@ func TestAttackCoversEveryRule(t *testing.T) {
 	}
 }
 
+func TestAttackEndsOnTime(t *testing.T) {
+	end := time.Now()
+	lines := simulate.Attack(rand.New(rand.NewPCG(1, 1)), end)
+	if got := lines[len(lines)-1].At; !got.Equal(end) {
+		t.Errorf("last step is %v off", end.Sub(got))
+	}
+}
+
 func TestBenignTrafficIsQuiet(t *testing.T) {
 	d := detector(t)
 	r := rand.New(rand.NewPCG(7, 7))

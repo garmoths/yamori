@@ -75,10 +75,13 @@ func Benign(r *rand.Rand, at time.Time) Line {
 	}
 }
 
-// Attack returns a multi-stage intrusion spread over about ten minutes, ending at end.
+// AttackLength is the time between the first and last step of Attack.
+const AttackLength = 4*time.Minute + 22*time.Second
+
+// Attack returns a multi-stage intrusion whose last step happens at end.
 // Together with the other scenarios it triggers every bundled rule.
 func Attack(r *rand.Rand, end time.Time) []Line {
-	at := end.Add(-10 * time.Minute)
+	at := end.Add(-AttackLength)
 	step := func(d time.Duration) time.Time { at = at.Add(d); return at }
 	scan := fmt.Sprintf("203.0.113.%d", 1+r.IntN(250))
 	brute := fmt.Sprintf("198.51.100.%d", 1+r.IntN(250))
