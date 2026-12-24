@@ -59,6 +59,7 @@ func New(cfg Config, st *store.Store) *Server {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("POST /api/v1/ingest", wrap(s.ingest))
 	mux.HandleFunc("POST /api/v1/login", wrap(s.login))
+	mux.HandleFunc("POST /api/v1/heartbeat", wrap(s.heartbeat))
 
 	route := func(pattern string, need auth.Role, h func(http.ResponseWriter, *http.Request, store.User) error) {
 		mux.HandleFunc(pattern, wrap(func(w http.ResponseWriter, r *http.Request) error {

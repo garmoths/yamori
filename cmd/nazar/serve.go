@@ -101,6 +101,7 @@ func listen(o options) error {
 	defer stop()
 	go reload(ctx, o.rules, pipe)
 	go retain(ctx, st, o.retention)
+	go srv.WatchAgents(ctx, 30*time.Second, 5*time.Minute)
 	if hook != nil {
 		go hook.Run(ctx)
 	}

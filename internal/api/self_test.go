@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"nazar/internal/detect"
 	"nazar/internal/sigma"
@@ -53,4 +55,48 @@ func TestNazarDetectsAttacksOnItself(t *testing.T) {
 	if !fired("Many Unparsed Log Lines") {
 		t.Error("a flood of unreadable lines raised no alert")
 	}
+}
+
+func TestSilentAgentIsReportedOnce(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	engine, err := sigma.LoadFS(rules.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.pipe.SetDetector(detect.New(engine))
+	an, none, tok := e.as("analyst"), e.as(""), "Bearer "+e.token()
+	if code, _ := none.do("POST", "/api/v1/heartbeat", "", "Authorization", "Bearer nzr_wrong"); code != 401 {
+		t.Errorf("wrong token: %d", code)
+	}
+	ctx, long := context.Background(), time.Now().Add(-time.Hour)
+	check := func(limit time.Duration, want int64, what string) {
+		t.Helper()
+		if err := e.srv.reportSilent(ctx, long, limit); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.pipe.Stats.Stored.Load(); got != want {
+			t.Errorf("%s: %d events, want %d", what, got, want)
+		}
+	}
+	check(0, 0, "an agent without heartbeats is not watched")
+	beat := func() {
+		t.Helper()
+		if code, b := none.do("POST", "/api/v1/heartbeat", "", "Authorization", tok); code != 204 {
+			t.Fatalf("%d %s", code, b)
+		}
+	}
+	beat()
+	check(time.Minute, 0, "recent heartbeat")
+	if err := e.srv.reportSilent(ctx, time.Now(), 0); err != nil {
+		t.Fatal(err)
+	}
+	e.stored(1)
+	check(0, 1, "reported twice")
+	if _, b := an.do("GET", "/api/v1/alerts", ""); !strings.Contains(b, "Server Stopped Sending Logs") || !strings.Contains(b, `"host":"agent"`) {
+		t.Errorf("no alert: %s", b)
+	}
+	beat()
+	e.stored(2) // the return is recorded
+	check(0, 3, "silent again")
 }

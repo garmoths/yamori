@@ -65,3 +65,23 @@ correlation:
   timespan: 5m
   condition:
     gte: 50
+---
+title: Server Stopped Sending Logs
+id: 4e5e2435-4279-5135-bf02-59b52187b19d
+name: nazar_agent_silent
+status: stable
+description: The log agent gives no sign of life. It may have been stopped on purpose to hide what happens next.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.006
+logsource:
+  product: nazar
+  service: agent
+detection:
+  selection:
+    outcome: silent
+  condition: selection
+falsepositives:
+  - Planned shutdowns
+  - Network outages

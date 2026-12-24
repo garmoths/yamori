@@ -111,6 +111,9 @@ type Token struct {
 	Name    string    `json:"name"`
 	Created time.Time `json:"created"`
 	Revoked bool      `json:"revoked"`
+
+	Heartbeat *time.Time `json:"heartbeat"` // nil if the sender has never given a sign of life
+	Silent    bool       `json:"silent"`    // the missing heartbeat has been reported
 }
 
 func (s *Store) AddToken(ctx context.Context, name, hash string) error {
@@ -128,7 +131,7 @@ func (s *Store) TokenName(ctx context.Context, hash string) (name string, err er
 }
 
 func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT id,name,created,revoked FROM tokens ORDER BY id DESC`)
+	rows, err := s.r.QueryContext(ctx, `SELECT id,name,created,revoked,heartbeat,silent FROM tokens ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -136,14 +139,43 @@ func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
 	out := []Token{}
 	for rows.Next() {
 		var t Token
-		var c int64
-		if err := rows.Scan(&t.ID, &t.Name, &c, &t.Revoked); err != nil {
+		var c, beat int64
+		if err := rows.Scan(&t.ID, &t.Name, &c, &t.Revoked, &beat, &t.Silent); err != nil {
 			return nil, err
+		}
+		if beat > 0 {
+			at := time.UnixMicro(beat).UTC()
+			t.Heartbeat = &at
 		}
 		t.Created = time.UnixMicro(c).UTC()
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// Heartbeat records a sign of life and reports whether the sender had been silent.
+func (s *Store) Heartbeat(ctx context.Context, hash string, at time.Time) (name string, returned bool, err error) {
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `SELECT name,silent FROM tokens WHERE hash=? AND revoked=0`, hash).Scan(&name, &returned)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, ErrNotFound
+	} else if err != nil {
+		return "", false, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE tokens SET heartbeat=?, silent=0 WHERE hash=?`, at.UnixMicro(), hash); err != nil {
+		return "", false, err
+	}
+	return name, returned, tx.Commit()
+}
+
+// MarkSilent records that a missing heartbeat was reported, unless a new one has arrived.
+func (s *Store) MarkSilent(ctx context.Context, id int64, last time.Time) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE tokens SET silent=1 WHERE id=? AND heartbeat=?`, id, last.UnixMicro())
+	return err
 }
 
 func (s *Store) RevokeToken(ctx context.Context, id int64) error {

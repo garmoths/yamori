@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -210,5 +211,31 @@ func TestFilesArePrivate(t *testing.T) {
 		if i, _ := f.Info(); i.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%s has mode %v", f.Name(), i.Mode())
 		}
+	}
+}
+
+// A database written before heartbeats existed must open and keep its tokens.
+func TestUpgradeFromEarlierVersion(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "nazar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE tokens (id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+		INSERT INTO tokens(name,hash,created) VALUES('old','h',1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for range 2 { // the second time there is nothing to do
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts, err := s.Tokens(context.Background())
+		if err != nil || len(ts) != 1 || ts[0].Name != "old" || ts[0].Heartbeat != nil {
+			t.Errorf("tokens = %+v, %v", ts, err)
+		}
+		s.Close()
 	}
 }

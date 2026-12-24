@@ -44,7 +44,7 @@ func TestAttackCoversEveryRule(t *testing.T) {
 		}
 		e := d.Engine()
 		for _, r := range e.Rules {
-			if !e.Silent(r.ID) && !fired[r.Title] {
+			if r.LogSource.Product != "nazar" && !e.Silent(r.ID) && !fired[r.Title] {
 				t.Errorf("seed %d: rule %q did not fire", seed, r.Title)
 			}
 		}

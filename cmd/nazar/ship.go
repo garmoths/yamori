@@ -55,6 +55,7 @@ func shipLogs(args []string) error {
 	if local := u.Hostname() == "localhost" || err == nil && ip.IsLoopback(); u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return errors.New("refusing to send logs and the token without TLS: use an https address")
 	}
+	beat := u.JoinPath("api/v1/heartbeat").String()
 	u = u.JoinPath("api/v1/ingest")
 	u.RawQuery = url.Values{"format": {*format}}.Encode()
 
@@ -62,6 +63,7 @@ func shipLogs(args []string) error {
 	defer stop()
 	// A redirect could carry the token to another host.
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	go ship.Heartbeat(ctx, client, beat, token, 30*time.Second)
 	var wg sync.WaitGroup
 	errs := make([]error, f.NArg())
 	for i, p := range f.Args() {

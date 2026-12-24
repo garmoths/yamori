@@ -80,7 +80,9 @@ CREATE TABLE IF NOT EXISTS tokens (
 	name TEXT NOT NULL,
 	hash TEXT NOT NULL UNIQUE,
 	created INTEGER NOT NULL,
-	revoked INTEGER NOT NULL DEFAULT 0
+	revoked INTEGER NOT NULL DEFAULT 0,
+	heartbeat INTEGER NOT NULL DEFAULT 0,
+	silent INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS audit (
 	seq INTEGER PRIMARY KEY,
@@ -130,6 +132,10 @@ func Open(dir string) (*Store, error) {
 		s.w.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
+	if err = upgrade(s.w); err != nil {
+		s.w.Close()
+		return nil, fmt.Errorf("upgrade: %w", err)
+	}
 	if s.r, err = open("&_pragma=query_only(1)"); err != nil {
 		s.w.Close()
 		return nil, err
@@ -140,6 +146,22 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// upgrade adds columns that databases from earlier versions lack.
+func upgrade(db *sql.DB) error {
+	for _, col := range []string{"heartbeat", "silent"} {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tokens') WHERE name=?`, col).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(`ALTER TABLE tokens ADD COLUMN ` + col + ` INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return errors.Join(s.r.Close(), s.w.Close()) }
