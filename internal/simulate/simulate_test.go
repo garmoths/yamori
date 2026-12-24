@@ -30,7 +30,7 @@ func event1(t testing.TB, l simulate.Line, now time.Time) *event.Event {
 }
 
 // Every bundled rule that can alert must fire on the simulated intrusion. The rules about
-// Nazar itself need the server: see TestNazarDetectsAttacksOnItself in the api package.
+// Nazar itself and about threat lists need the server: see the api package.
 func TestAttackCoversEveryRule(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
@@ -44,7 +44,7 @@ func TestAttackCoversEveryRule(t *testing.T) {
 		}
 		e := d.Engine()
 		for _, r := range e.Rules {
-			if r.LogSource.Product != "nazar" && !e.Silent(r.ID) && !fired[r.Title] {
+			if r.LogSource.Product != "nazar" && r.Name != "threat_indicator" && !e.Silent(r.ID) && !fired[r.Title] {
 				t.Errorf("seed %d: rule %q did not fire", seed, r.Title)
 			}
 		}

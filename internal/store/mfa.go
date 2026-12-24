@@ -10,8 +10,8 @@ import (
 	"errors"
 )
 
-// Authenticator secrets must be readable by the server, so they cannot be hashed. They are
-// encrypted with a key kept outside the database, and bound to their user.
+// Authenticator secrets and the webhook address must be readable by the server, so they cannot
+// be hashed. They are encrypted with a key kept outside the database.
 
 func (s *Store) sealer() (cipher.AEAD, error) {
 	b, err := aes.NewCipher(s.secretKey)
@@ -21,19 +21,43 @@ func (s *Store) sealer() (cipher.AEAD, error) {
 	return cipher.NewGCM(b)
 }
 
+// encrypt protects text and ties it to a purpose, so that it cannot be moved to another place.
+func (s *Store) encrypt(text string, purpose []byte) (string, error) {
+	g, err := s.sealer()
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, g.NonceSize())
+	rand.Read(nonce)
+	return base64.StdEncoding.EncodeToString(g.Seal(nonce, nonce, []byte(text), purpose)), nil
+}
+
+func (s *Store) decrypt(sealed string, purpose []byte) (string, error) {
+	g, err := s.sealer()
+	if err != nil {
+		return "", err
+	}
+	b, err := base64.StdEncoding.DecodeString(sealed)
+	if err != nil || len(b) < g.NonceSize() {
+		return "", errors.New("a stored secret is damaged")
+	}
+	p, err := g.Open(nil, b[:g.NonceSize()], b[g.NonceSize():], purpose)
+	if err != nil {
+		return "", errors.New("a stored secret cannot be decrypted: was secret.key replaced?")
+	}
+	return string(p), nil
+}
+
 func owner(id int64) []byte { return binary.BigEndian.AppendUint64([]byte("totp"), uint64(id)) }
 
 // SetMFA turns on two-step login. step is the code just used, which cannot be used again.
 // Every session except keep ends, in case one of them was not the user's.
 func (s *Store) SetMFA(ctx context.Context, id int64, secret string, step int64, keep string) error {
-	g, err := s.sealer()
+	sealed, err := s.encrypt(secret, owner(id))
 	if err != nil {
 		return err
 	}
-	nonce := make([]byte, g.NonceSize())
-	rand.Read(nonce)
-	return s.changeLogin(ctx, id, keep, `UPDATE users SET totp=?, totp_step=? WHERE id=?`,
-		base64.StdEncoding.EncodeToString(g.Seal(nonce, nonce, []byte(secret), owner(id))), step, id)
+	return s.changeLogin(ctx, id, keep, `UPDATE users SET totp=?, totp_step=? WHERE id=?`, sealed, step, id)
 }
 
 func (s *Store) ClearMFA(ctx context.Context, id int64) error {
@@ -61,21 +85,7 @@ func (s *Store) changeLogin(ctx context.Context, id int64, keep, update string, 
 }
 
 // MFASecret decrypts the user's authenticator secret.
-func (s *Store) MFASecret(u User) (string, error) {
-	g, err := s.sealer()
-	if err != nil {
-		return "", err
-	}
-	b, err := base64.StdEncoding.DecodeString(u.totp)
-	if err != nil || len(b) < g.NonceSize() {
-		return "", errors.New("authenticator secret is damaged")
-	}
-	p, err := g.Open(nil, b[:g.NonceSize()], b[g.NonceSize():], owner(u.ID))
-	if err != nil {
-		return "", errors.New("authenticator secret cannot be decrypted: was secret.key replaced?")
-	}
-	return string(p), nil
-}
+func (s *Store) MFASecret(u User) (string, error) { return s.decrypt(u.totp, owner(u.ID)) }
 
 // UseMFAStep accepts each time step once, also when two logins arrive together.
 func (s *Store) UseMFAStep(ctx context.Context, id, step int64) (bool, error) {

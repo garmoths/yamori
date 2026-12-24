@@ -1,6 +1,7 @@
 // Run with: node --test web/i18n_test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 
 globalThis.localStorage = { getItem: () => 'tr', setItem() {} };
@@ -36,5 +37,12 @@ test('modules import only what exists and what they use', () => {
         assert.ok(code.match(new RegExp(`\\b${name}\\b`, 'g')).length > 1, `${file}: ${name} is not used`);
       }
     }
+  }
+});
+
+test('every module parses', () => {
+  for (const f of [...files, 'i18n.js']) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(new URL(f, dir)), encoding: 'utf8' });
+    assert.equal(r.status, 0, `${f}: ${r.stderr}`);
   }
 });

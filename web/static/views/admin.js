@@ -118,7 +118,7 @@ export function users({ user }) {
   return { el: [page(t('Users'), t('Who can sign in and what they may do.'), button(t('Add user'), { class: 'primary', onclick: add }, 'plus')), box] };
 }
 
-const ACTIONS = { login: 'signed in', 'login.failed': 'failed to sign in', logout: 'signed out', 'alert.update': 'worked on alert', 'alert.triage': 'worked on alert', 'mute.create': 'muted', 'mute.delete': 'ended mute', 'rule.create': 'created rule', 'rule.update': 'changed rule', 'rule.delete': 'deleted rule', 'rule.enable': 'switched on rule', 'rule.disable': 'switched off rule', 'token.create': 'added source', 'token.revoke': 'revoked source', 'user.create': 'added user', 'user.update': 'changed user', 'search.save': 'saved search', 'search.delete': 'deleted search' };
+const ACTIONS = { login: 'signed in', 'login.failed': 'failed to sign in', logout: 'signed out', 'alert.update': 'worked on alert', 'alert.triage': 'worked on alert', 'mute.create': 'muted', 'mute.delete': 'ended mute', 'rule.create': 'created rule', 'rule.update': 'changed rule', 'rule.delete': 'deleted rule', 'rule.enable': 'switched on rule', 'rule.disable': 'switched off rule', 'token.create': 'added source', 'token.revoke': 'revoked source', 'user.create': 'added user', 'user.update': 'changed user', 'search.save': 'saved search', 'search.delete': 'deleted search', 'list.save': 'updated threat list', 'list.delete': 'deleted threat list', 'settings.change': 'changed settings', 'mfa.enable': 'turned on two-step login', 'mfa.disable': 'turned off two-step login', 'mfa.reset': 'reset two-step login', 'password.change': 'changed the password' };
 
 export function audit() {
   const box = h('div', {}, loading());
@@ -134,27 +134,37 @@ export function audit() {
   return { el: [page(t('Audit log'), t('Everything people did in Nazar. Each entry is sealed with the one before it.')), box] };
 }
 
+const secret = (props) => h('input', { class: 'field', type: 'password', required: true, ...props });
+const codeField = () => h('input', { class: 'field mono code6', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: 6 });
+
+export function form(fields, label, action, cls = 'primary') {
+  const out = h('div');
+  return h('form', { class: 'form pad', onsubmit: async (e) => { e.preventDefault(); fill(out); try { await action(); } catch (x) { fill(out, problem(x)); } } }, fields, out, h('div', {}, h('button', { class: `btn ${cls}` }, t(label))));
+}
+
+function qr(rows) {
+  let d = '';
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '1') d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+  const n = rows.length + 8; // scanners need four empty modules on each side
+  return svg('svg', { class: 'qr', viewBox: `0 0 ${n} ${n}`, role: 'img', 'aria-label': t('QR code for your authenticator app') }, svg('rect', { width: n, height: n, fill: '#fff' }), svg('path', { d, fill: '#000' }));
+}
+
+// enroll draws the steps that connect an authenticator app.
+export async function enroll(box, done) {
+  try {
+    const p = await api('/me/mfa/new', { method: 'POST' });
+    const pw = secret({ autocomplete: 'current-password' }), code = codeField();
+    fill(box, h('div', { class: 'pad mfa' }, qr(p.qr), h('div', {}, h('p', {}, t('Scan this with an authenticator app, then enter the code it shows.')), h('p', { class: 'dim' }, t('Or type this key into the app:')), h('code', { class: 'mono raw' }, p.secret.match(/.{4}/g).join(' ')))),
+      form([field(t('Password'), pw), field(t('Code'), code)], 'Turn on', async () => { await api('/me/mfa', { method: 'POST', body: { password: pw.value, secret: p.secret, code: code.value } }); done(); }));
+  } catch (e) { fill(box, problem(e)); }
+}
+
 export function account({ user }) {
-  const mfa = h('div'), msg = () => h('div');
-  const secret = (props) => h('input', { class: 'field', type: 'password', required: true, ...props });
-  const codeField = () => h('input', { class: 'field mono code6', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: 6 });
-  const form = (fields, label, action, cls = 'primary') => {
-    const out = msg();
-    return h('form', { class: 'form pad', onsubmit: async (e) => { e.preventDefault(); fill(out); try { await action(); } catch (x) { fill(out, problem(x)); } } }, fields, out, h('div', {}, h('button', { class: `btn ${cls}` }, t(label))));
-  };
-  const qr = (rows) => {
-    let d = '';
-    rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '1') d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
-    const n = rows.length + 8; // scanners need four empty modules on each side
-    return svg('svg', { class: 'qr', viewBox: `0 0 ${n} ${n}`, role: 'img', 'aria-label': t('QR code for your authenticator app') }, svg('rect', { width: n, height: n, fill: '#fff' }), svg('path', { d, fill: '#000' }));
-  };
-  const setup = async () => {
-    try {
-      const p = await api('/me/mfa/new', { method: 'POST' });
-      const pw = secret({ autocomplete: 'current-password' }), code = codeField();
-      fill(mfa, panel(t('Two-step login'), null, h('div', { class: 'pad mfa' }, qr(p.qr), h('div', {}, h('p', {}, t('Scan this with an authenticator app, then enter the code it shows.')), h('p', { class: 'dim' }, t('Or type this key into the app:')), h('code', { class: 'mono raw' }, p.secret.match(/.{4}/g).join(' ')))),
-        form([field(t('Password'), pw), field(t('Code'), code)], 'Turn on', async () => { await api('/me/mfa', { method: 'POST', body: { password: pw.value, secret: p.secret, code: code.value } }); user.mfa = true; show(); toast(t('Two-step login is on'), t('Your other sessions were signed out.')); })));
-    } catch (e) { toast(t('Not saved'), e.message); }
+  const mfa = h('div');
+  const setup = () => {
+    const box = h('div', {}, loading());
+    fill(mfa, panel(t('Two-step login'), null, box));
+    enroll(box, () => { user.mfa = true; show(); toast(t('Two-step login is on'), t('Your other sessions were signed out.')); });
   };
   const show = () => {
     const pw = secret({ autocomplete: 'current-password' }), code = codeField();

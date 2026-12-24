@@ -169,7 +169,7 @@ function editor({ path, user, go }) {
   return { el: [box], close: () => clearTimeout(timer) };
 }
 
-const TACTICS = ['reconnaissance', 'initial_access', 'execution', 'persistence', 'privilege_escalation', 'defense_evasion', 'credential_access', 'discovery', 'lateral_movement', 'collection', 'exfiltration', 'impact'];
+const TACTICS = ['reconnaissance', 'initial_access', 'execution', 'persistence', 'privilege_escalation', 'defense_evasion', 'credential_access', 'discovery', 'lateral_movement', 'collection', 'command_and_control', 'exfiltration', 'impact'];
 
 // coverage shows which ATT&CK tactics the active rules look at, and where nothing does.
 export function coverage() {

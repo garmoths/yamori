@@ -26,7 +26,9 @@ func TestFirstSetup(t *testing.T) {
 	}
 	srv := New(Config{SetupCode: "ABCD-EFGH-IJKL"}, st)
 	p := pipeline.New(detect.New(rules), st, 100, srv.Notify)
-	srv.Attach(p, m)
+	if err := srv.Attach(p, m); err != nil {
+		t.Fatal(err)
+	}
 	hs := httptest.NewServer(srv)
 	t.Cleanup(func() { srv.Shutdown(); hs.Close(); p.Close(); st.Close() })
 	e := &env{t, srv, hs, st, p}

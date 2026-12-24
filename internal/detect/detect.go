@@ -123,7 +123,10 @@ func (d *Detector) single(r *sigma.Rule, ev *event.Event) Alert {
 			entity[k] = sigma.Text(v)
 		}
 	}
-	key := groupKey(r.ID, entity["src_ip"], entity["user"], entity["host"])
+	if v, ok := ev.Fields["threat_indicator"].(string); ok {
+		entity["threat_indicator"] = v
+	}
+	key := groupKey(r.ID, entity["src_ip"], entity["user"], entity["host"], entity["threat_indicator"])
 	d.recent.mu.Lock()
 	defer d.recent.mu.Unlock()
 	if a, ok := d.recent.alerts.get(key); ok && ev.Time.Sub(a.LastSeen).Abs() < dedupWindow {

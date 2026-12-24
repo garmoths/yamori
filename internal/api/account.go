@@ -88,6 +88,9 @@ func (s *Server) disableMFA(w http.ResponseWriter, r *http.Request, u store.User
 	if !u.MFA {
 		return fail(http.StatusConflict, "two-step login is off")
 	}
+	if s.requireMFA.Load() {
+		return fail(http.StatusConflict, "two-step login is required here")
+	}
 	if err := s.confirm(r, u, in.Password); err != nil {
 		return err
 	}

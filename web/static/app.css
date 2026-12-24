@@ -340,7 +340,9 @@ table.grid { width: 100%; border-collapse: collapse; }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--ink2); font-size: 12.5px; margin-top: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; } .legend i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line2); }
 .seal { display: flex; gap: 9px; align-items: center; margin-bottom: 14px; color: var(--ink2); } .seal .icon { color: var(--good); } .seal.broken, .seal.broken .icon { color: var(--bad-ink); }
-.narrow { max-width: 560px; }
+.narrow { max-width: 560px; } .panel + .panel { margin-top: 14px; }
+.setting { display: flex; justify-content: space-between; align-items: center; gap: 16px; cursor: pointer; } .setting small { display: block; margin-top: 3px; line-height: 1.45; }
+.gate-form .pad { padding: 0; } .gate-form .mfa { margin-bottom: 14px; }
 .mfa { display: flex; gap: 18px; align-items: center; } .mfa > div { display: grid; gap: 8px; } .qr { width: 168px; height: 168px; flex: none; border-radius: 8px; }
 
 dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line2); border-radius: 12px; padding: 0; box-shadow: 0 16px 48px rgb(0 0 0 / .28); }

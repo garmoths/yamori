@@ -13,10 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nazar/internal/auth"
 	"nazar/internal/detect"
+	"nazar/internal/enrich"
 	"nazar/internal/event"
 	"nazar/internal/pipeline"
 	"nazar/internal/ruleset"
@@ -51,12 +53,20 @@ type Server struct {
 	byIP, byUser, byCode *auth.Limiter
 	handler              http.Handler
 	started              time.Time
+	enricher             *enrich.Enricher
+	listMu               sync.Mutex
+	listVersion          string
+	requireMFA           atomic.Bool
+	hook                 atomic.Pointer[webhook]
+	life                 context.Context // ends with Shutdown
+	end                  context.CancelFunc
 }
 
 // New wires the routes. Attach must be called before serving.
 func New(cfg Config, st *store.Store) *Server {
-	s := &Server{cfg: cfg, store: st, hub: newHub(), started: time.Now(),
+	s := &Server{cfg: cfg, store: st, hub: newHub(), started: time.Now(), enricher: enrich.New(),
 		byIP: auth.NewLimiter(20, 5*time.Minute), byUser: auth.NewLimiter(10, 5*time.Minute), byCode: auth.NewLimiter(5, 5*time.Minute)}
+	s.life, s.end = context.WithCancel(context.Background())
 	mux := http.NewServeMux()
 	static, err := fs.Sub(web.Files, "static")
 	if err != nil {
@@ -81,6 +91,10 @@ func New(cfg Config, st *store.Store) *Server {
 			}
 			if auth.ParseRole(u.Role) < need {
 				return fail(http.StatusForbidden, "your role does not allow this")
+			}
+			// Until two-step login is set up, only the account itself can be reached.
+			if s.requireMFA.Load() && !u.MFA && !strings.HasPrefix(r.URL.Path, "/api/v1/me") && r.URL.Path != "/api/v1/logout" {
+				return reply(w, http.StatusForbidden, map[string]any{"error": "two-step login is required here, set it up first", "enroll": true})
 			}
 			return h(w, r, u)
 		}))
@@ -114,6 +128,13 @@ func New(cfg Config, st *store.Store) *Server {
 	route("POST /api/v1/rules", auth.Admin, s.saveRule)
 	route("DELETE /api/v1/rules/{id}", auth.Admin, s.deleteRule)
 	route("PUT /api/v1/rules/{id}/enabled", auth.Admin, s.switchRule)
+	route("GET /api/v1/lists", auth.Viewer, s.lists)
+	route("POST /api/v1/lists", auth.Admin, s.saveList)
+	route("DELETE /api/v1/lists/{id}", auth.Admin, s.deleteList)
+	route("GET /api/v1/lists/matches", auth.Viewer, s.searchLists)
+	route("GET /api/v1/settings", auth.Admin, s.settings)
+	route("PATCH /api/v1/settings", auth.Admin, s.saveSettings)
+	route("POST /api/v1/settings/webhook/test", auth.Admin, s.testWebhook)
 	route("GET /api/v1/stream", auth.Viewer, s.stream)
 	route("GET /api/v1/audit", auth.Admin, s.audit)
 	route("GET /api/v1/tokens", auth.Admin, s.tokens)
@@ -131,24 +152,27 @@ func New(cfg Config, st *store.Store) *Server {
 }
 
 // Attach connects the pipeline, which itself needs Notify, and the rules it runs.
-func (s *Server) Attach(p *pipeline.Pipeline, m *ruleset.Manager) {
+func (s *Server) Attach(p *pipeline.Pipeline, m *ruleset.Manager) error {
 	s.pipe, s.manager = p, m
 	m.Use(p)
+	p.Enrich(s.enricher.Apply)
+	return errors.Join(s.loadLists(s.life), s.loadSettings(s.life))
 }
 
 // Notify pushes alerts to connected browsers and to the webhook, if there is one.
 func (s *Server) Notify(a []detect.Alert) {
 	a, _ = s.store.Unmuted(a)
 	s.hub.publish(a)
-	if s.cfg.Forward != nil {
-		s.cfg.Forward(a)
-	}
+	s.forward(a)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
 // Shutdown ends live streams so that http.Server.Shutdown can finish.
-func (s *Server) Shutdown() { s.hub.close() }
+func (s *Server) Shutdown() {
+	s.end()
+	s.hub.close()
+}
 
 func headers(next http.Handler, secure bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -215,8 +239,10 @@ func reply(w http.ResponseWriter, code int, v any) error {
 	return nil
 }
 
-func body(w http.ResponseWriter, r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+func body(w http.ResponseWriter, r *http.Request, v any) error { return bodyUpTo(w, r, v, maxBody) }
+
+func bodyUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		var tooBig *http.MaxBytesError
@@ -337,7 +363,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.setCookie(w, tok, int(sessionTTL.Seconds()))
-	return reply(w, http.StatusOK, u)
+	return s.me(w, r, u)
 }
 
 // observeLogin feeds Nazar's own sign-ins to the detection pipeline.
@@ -362,5 +388,8 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, u store.User) er
 }
 
 func (s *Server) me(w http.ResponseWriter, _ *http.Request, u store.User) error {
-	return reply(w, http.StatusOK, u)
+	return reply(w, http.StatusOK, struct {
+		store.User
+		MustEnroll bool `json:"must_enroll,omitempty"`
+	}{u, s.requireMFA.Load() && !u.MFA})
 }

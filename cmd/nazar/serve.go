@@ -103,12 +103,15 @@ func listen(o options) error {
 	srv := api.New(cfg, st)
 	pipe := pipeline.New(detect.New(engine), st, o.queue, srv.Notify)
 	defer pipe.Close() // runs before st.Close, so queued events are stored
-	srv.Attach(pipe, manager)
+	if err := srv.Attach(pipe, manager); err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go reload(ctx, manager)
 	go retain(ctx, st, o.retention, o.alertRetention)
+	go srv.WatchLists(ctx, time.Minute)
 	go srv.WatchAgents(ctx, 30*time.Second, 5*time.Minute)
 	if hook != nil {
 		go hook.Run(ctx)
@@ -223,7 +226,8 @@ func demo(args []string) error {
 		return err
 	}
 	err = errors.Join(st.AddUser(context.Background(), "admin", auth.HashPassword(pw), "admin"),
-		st.Audit(context.Background(), "cli", "user.create", "admin", "admin", ""), st.Close())
+		st.Audit(context.Background(), "cli", "user.create", "admin", "admin", ""),
+		st.SaveThreatList(context.Background(), "demo-feed", []string{"203.0.113.0/24"}, "admin"), st.Close())
 	if err != nil {
 		return err
 	}

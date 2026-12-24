@@ -51,6 +51,7 @@ type item struct {
 type Pipeline struct {
 	Stats    Stats
 	detector atomic.Pointer[detect.Detector]
+	enrich   atomic.Pointer[func(*event.Event)]
 	sink     Sink
 	notify   func([]detect.Alert)
 	queue    chan item
@@ -74,6 +75,9 @@ func (p *Pipeline) Detector() *detect.Detector { return p.detector.Load() }
 
 // SetDetector swaps rules at run time. Correlation windows start empty.
 func (p *Pipeline) SetDetector(d *detect.Detector) { p.detector.Store(d) }
+
+// Enrich sets a function that completes each event before detection, always from one goroutine.
+func (p *Pipeline) Enrich(f func(*event.Event)) { p.enrich.Store(&f) }
 
 // Depth is the number of events waiting.
 func (p *Pipeline) Depth() int { return len(p.slots) }
@@ -185,7 +189,11 @@ func (p *Pipeline) flush(batch []*event.Event, positions map[string]int64) error
 	d := p.detector.Load()
 	latest := map[string]int{}
 	var alerts []detect.Alert
+	enrich := p.enrich.Load()
 	for _, ev := range batch {
+		if enrich != nil {
+			(*enrich)(ev)
+		}
 		for _, a := range d.Process(ev) {
 			if i, ok := latest[a.ID]; ok { // only the final state of a folded alert matters
 				alerts[i] = a

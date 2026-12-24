@@ -1,24 +1,25 @@
 import { h, svg, fill, api, toast, count, who } from './lib.js';
 import { t, lang, switchLanguage } from './i18n.js';
-import { icon, iconButton, field, dialog } from './ui.js';
+import { icon, iconButton, field, dialog, loading } from './ui.js';
 import { overview } from './views/overview.js';
 import { incidents } from './views/incidents.js';
 import { alerts } from './views/alerts.js';
 import { search } from './views/search.js';
 import { assets } from './views/assets.js';
 import { rules, coverage } from './views/rules.js';
-import { sources, users, audit, account } from './views/admin.js';
+import { sources, users, audit, account, enroll } from './views/admin.js';
+import { threats, settings } from './views/settings.js';
 
 const root = document.getElementById('app');
-const views = { overview, incidents, alerts, search, assets, rules, coverage, sources, users, audit, account };
+const views = { overview, incidents, alerts, search, assets, rules, coverage, threats, sources, users, audit, settings, account };
 const SECTIONS = [
   ['Watch', [['overview', 'Overview'], ['incidents', 'Incidents'], ['alerts', 'Alerts']]],
   ['Investigate', [['search', 'Events'], ['assets', 'Assets']]],
-  ['Defend', [['rules', 'Rules'], ['coverage', 'Coverage']]],
-  ['Manage', [['sources', 'Log sources'], ['users', 'Users'], ['audit', 'Audit log']]],
+  ['Defend', [['rules', 'Rules'], ['coverage', 'Coverage'], ['threats', 'Threat lists']]],
+  ['Manage', [['sources', 'Log sources'], ['users', 'Users'], ['audit', 'Audit log'], ['settings', 'Settings']]],
 ];
 const NAMES = Object.fromEntries([...SECTIONS.flatMap(([, p]) => p), ['account', 'Account']]);
-const ADMIN = new Set(['sources', 'users', 'audit']);
+const ADMIN = new Set(['sources', 'users', 'audit', 'settings']);
 let user, view, stream, shell;
 
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
@@ -85,7 +86,16 @@ function setup() {
   } }, field(t('Setup code'), code, t('Printed in the terminal or log where the server was started.')), field(t('Name'), name), field(t('Password'), pw, t('12 or more characters')), msg, btn));
 }
 
+// Shown instead of the application while the server insists on two-step login.
+async function mustEnroll() {
+  const me = user, box = h('div', {}, loading());
+  gate(t('Set up two-step login'), t('This server requires a second step at sign-in.'), box);
+  user = me;
+  await enroll(box, () => { user.must_enroll = false; user.mfa = true; start(); });
+}
+
 function start() {
+  if (user.must_enroll) { mustEnroll(); return; }
   const allowed = (p) => !ADMIN.has(p) || user.role === 'admin';
   const badges = { incidents: h('span', { class: 'num badge' }), alerts: h('span', { class: 'num badge quiet' }) }, conn = h('span', { class: 'conn off' }, t('Connecting'));
   const nav = h('nav', { class: 'nav' }, SECTIONS.map(([title, pages]) => pages.some(([p]) => allowed(p)) && h('div', {}, h('h2', {}, t(title)),
@@ -186,6 +196,7 @@ function help() {
 }
 
 addEventListener('hashchange', render);
+addEventListener('must-enroll', () => { if (shell) { user.must_enroll = true; start(); } });
 addEventListener('signed-out', () => { if (user) login(); });
 addEventListener('keydown', (e) => {
   if (!shell) return;

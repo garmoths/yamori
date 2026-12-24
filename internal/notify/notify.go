@@ -108,10 +108,19 @@ func (w *Webhook) Run(ctx context.Context) {
 	}
 }
 
+// Test sends a message at once and reports whether it arrived.
+func (w *Webhook) Test(ctx context.Context) error {
+	return w.post(ctx, payload("Nazar: test message. New alerts will appear here."))
+}
+
+// payload is read by Slack and Mattermost ("text") and by Discord ("content").
+func payload(text string) []byte {
+	b, _ := json.Marshal(map[string]any{"text": text, "content": text, "allowed_mentions": map[string]any{"parse": []string{}}})
+	return b
+}
+
 func (w *Webhook) deliver(ctx context.Context, batch []detect.Alert) {
-	text := message(batch)
-	// "text" is read by Slack and Mattermost, "content" by Discord.
-	body, _ := json.Marshal(map[string]any{"text": text, "content": text, "allowed_mentions": map[string]any{"parse": []string{}}})
+	body := payload(message(batch))
 	var err error
 	for i := range 4 {
 		if err = w.post(ctx, body); err == nil || ctx.Err() != nil {

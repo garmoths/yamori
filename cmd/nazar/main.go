@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	"nazar/internal/auth"
+	"nazar/internal/enrich"
 	"nazar/internal/sigma"
 	"nazar/internal/store"
 	"nazar/rules"
@@ -29,6 +31,7 @@ const usage = `Usage: nazar <command> [flags]
   user add       create an account (the password is read from the terminal or stdin)
   user reset-mfa turn off two-step login for someone who lost the phone
   token add      create an ingest token
+  threat import  create or replace a threat list, from a file or stdin
   rules check    compile rules and report errors
   backup         copy the database and its keys while the server runs
   audit verify   check the audit log for tampering
@@ -58,6 +61,8 @@ func run(args []string) error {
 		return userResetMFA(args[2:])
 	case cmd == "token add":
 		return tokenAdd(args[2:])
+	case cmd == "threat import":
+		return threatImport(args[2:])
 	case cmd == "rules check":
 		return rulesCheck(args[2:])
 	case len(args) > 0 && args[0] == "backup":
@@ -190,6 +195,47 @@ func backup(args []string) error {
 		return err
 	}
 	fmt.Printf("Backup written to %s. It contains the keys, so store it like a password.\n", *to)
+	return nil
+}
+
+// threatImport suits a cron job that downloads a public feed. A running server notices the
+// change within a minute.
+func threatImport(args []string) error {
+	f, data := flags("threat import")
+	name := f.String("name", "", "name of the list")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if *name == "" || strings.ContainsAny(*name, " \t\n") {
+		return errors.New("a -name without spaces is required")
+	}
+	var in io.Reader = os.Stdin
+	if f.NArg() > 0 {
+		file, err := os.Open(f.Arg(0))
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		in = file
+	}
+	text, err := io.ReadAll(io.LimitReader(in, 64<<20))
+	if err != nil {
+		return err
+	}
+	items, skipped := enrich.Parse(string(text))
+	if len(items) == 0 { // a failed download must not empty a list that works
+		return errors.New("no address, domain or file hash was found, the list was not changed")
+	}
+	st, err := store.Open(*data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := errors.Join(st.SaveThreatList(context.Background(), *name, items, "cli"),
+		st.Audit(context.Background(), "cli", "list.save", *name, "", "")); err != nil {
+		return err
+	}
+	fmt.Printf("%s: %d entries, %d lines skipped\n", *name, len(items), len(skipped))
 	return nil
 }
 

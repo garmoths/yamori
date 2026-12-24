@@ -1,0 +1,14 @@
+title: Known Malicious Address Or File
+id: 5b0f6c1e-3d52-5c0a-9a1f-2f6d7f0c8e41
+name: threat_indicator
+status: stable
+description: An event names an address, domain or file hash from one of your threat lists.
+level: high
+tags:
+  - attack.command_and_control
+detection:
+  selection:
+    threat_list|exists: true
+  condition: selection
+falsepositives:
+  - Outdated entries, since addresses change owners

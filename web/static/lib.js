@@ -44,6 +44,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     if (res.status === 401 && !['/login', '/setup'].includes(path)) dispatchEvent(new Event('signed-out'));
     const err = new ApiError(res.status, t(data.error || `Request failed (${res.status})`));
     err.mfa = data.mfa === true;
+    if (data.enroll) dispatchEvent(new Event('must-enroll'));
     throw err;
   }
   return data;

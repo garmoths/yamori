@@ -52,7 +52,9 @@ func setup(t *testing.T) *env {
 	}
 	srv := New(Config{}, st)
 	p := pipeline.New(detect.New(e), st, 100, srv.Notify)
-	srv.Attach(p, m)
+	if err := srv.Attach(p, m); err != nil {
+		t.Fatal(err)
+	}
 	hs := httptest.NewServer(srv)
 	hash := testHash()
 	for _, role := range []string{"viewer", "analyst", "admin"} {
@@ -151,6 +153,8 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"POST", "/api/v1/searches", `{}`, auth.Analyst}, {"DELETE", "/api/v1/searches/99", "", auth.Analyst}, {"GET", "/api/v1/rules/x", "", auth.Viewer},
 		{"POST", "/api/v1/rules", `{}`, auth.Admin}, {"DELETE", "/api/v1/rules/x", "", auth.Admin}, {"PUT", "/api/v1/rules/x/enabled", `{}`, auth.Admin},
 		{"PUT", "/api/v1/users/99", `{"role":"viewer"}`, auth.Admin},
+		{"GET", "/api/v1/lists", "", auth.Viewer}, {"GET", "/api/v1/lists/matches", "", auth.Viewer}, {"POST", "/api/v1/lists", `{}`, auth.Admin}, {"DELETE", "/api/v1/lists/99", "", auth.Admin},
+		{"GET", "/api/v1/settings", "", auth.Admin}, {"PATCH", "/api/v1/settings", `{}`, auth.Admin}, {"POST", "/api/v1/settings/webhook/test", "", auth.Admin},
 	} {
 		for role, cl := range clients {
 			code, _ := cl.do(c.method, c.path, c.body)

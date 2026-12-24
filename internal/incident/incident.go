@@ -15,7 +15,7 @@ const maxGap = time.Hour
 
 // Stages lists ATT&CK tactics in the order an intrusion usually passes through them.
 var Stages = []string{"reconnaissance", "initial_access", "execution", "persistence", "privilege_escalation",
-	"defense_evasion", "credential_access", "discovery", "lateral_movement", "collection", "exfiltration", "impact"}
+	"defense_evasion", "credential_access", "discovery", "lateral_movement", "collection", "command_and_control", "exfiltration", "impact"}
 
 // Incident is a set of linked alerts, oldest first.
 type Incident struct {
