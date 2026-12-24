@@ -28,7 +28,8 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return fail(http.StatusUnauthorized, "ingest token required")
 	}
-	if _, err := s.store.TokenName(r.Context(), auth.HashToken(tok)); errors.Is(err, store.ErrNotFound) {
+	agent, err := s.store.TokenName(r.Context(), auth.HashToken(tok))
+	if errors.Is(err, store.ErrNotFound) {
 		return fail(http.StatusUnauthorized, "ingest token required")
 	} else if err != nil {
 		return err
@@ -57,6 +58,10 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 	if len(data) > maxIngest {
 		return fail(http.StatusRequestEntityTooLarge, "batch exceeds 10 MiB")
 	}
+	// Counted before parsing: 10 MiB of tiny lines would otherwise become gigabytes of events.
+	if bytes.Count(data, []byte{'\n'}) > maxLines {
+		return fail(http.StatusRequestEntityTooLarge, "batch exceeds 50000 lines")
+	}
 	now := time.Now()
 	var evs []*event.Event
 	unparsed := 0
@@ -69,7 +74,10 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 			// Keep what cannot be parsed: dropping it would give attackers a way to hide.
 			unparsed++
 			ev = rawEvent(line, format, err, now)
+		} else if strings.EqualFold(strings.TrimSpace(ev.Source.Product), "nazar") {
+			ev.Source.Product = "external" // only the server itself may report as nazar
 		}
+		ev.Fields["agent"] = agent // provenance is set by the server, never by the sender
 		evs = append(evs, ev)
 	}
 	switch err := s.pipe.Submit(evs); {

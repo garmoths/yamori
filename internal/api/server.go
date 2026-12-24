@@ -24,6 +24,7 @@ const (
 	sessionTTL  = 12 * time.Hour
 	maxBody     = 64 << 10
 	maxIngest   = 10 << 20
+	maxLines    = 50_000
 	requestTime = 15 * time.Second
 )
 

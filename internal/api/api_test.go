@@ -366,3 +366,56 @@ func TestSlowStreamClientIsDropped(t *testing.T) {
 	}
 	h.leave(c) // closing twice would panic
 }
+
+func TestBatchWithTooManyLinesIsRefusedEarly(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	code, b := e.as("").do("POST", "/api/v1/ingest?format=json", strings.Repeat("{}\n", maxLines+1), "Authorization", "Bearer "+e.token())
+	if code != 413 {
+		t.Errorf("%d %s, want 413 before the events are built", code, b)
+	}
+}
+
+func TestAgentsCannotImpersonateNazar(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.as("").do("POST", "/api/v1/ingest?format=json", `{"logsource":{"product":"Nazar","service":"auth"},"outcome":"failure","agent":"someone-else"}`, "Authorization", "Bearer "+e.token())
+	e.stored(1)
+	v := e.as("viewer")
+	if _, b := v.do("GET", "/api/v1/events?q=product:nazar", ""); !strings.Contains(b, `"events":[]`) {
+		t.Errorf("forged internal event was accepted: %s", b)
+	}
+	if _, b := v.do("GET", "/api/v1/events?q=agent:agent", ""); !strings.Contains(b, `"agent":"agent"`) {
+		t.Errorf("events do not record the token that sent them: %s", b)
+	}
+}
+
+func TestStreamOutlivesReadTimeout(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	hs := httptest.NewUnstartedServer(e.srv)
+	hs.Config.ReadTimeout = 200 * time.Millisecond
+	hs.Start()
+	t.Cleanup(func() { e.srv.Shutdown(); hs.Close() })
+	c := e.as("viewer")
+	req, _ := http.NewRequest("GET", hs.URL+"/api/v1/stream", nil)
+	at, _ := url.Parse(e.http.URL)
+	for _, k := range c.Jar.Cookies(at) {
+		req.AddCookie(k)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	sc := bufio.NewScanner(res.Body)
+	sc.Scan()
+	time.Sleep(600 * time.Millisecond)
+	e.srv.Notify([]detect.Alert{{ID: "late"}})
+	for sc.Scan() {
+		if strings.Contains(sc.Text(), "late") {
+			return
+		}
+	}
+	t.Error("the read timeout closed the stream")
+}
