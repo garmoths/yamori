@@ -1,0 +1,82 @@
+# Nazar
+
+A small SIEM in a single Go binary. It collects logs, runs [Sigma](https://sigmahq.io) detection rules on them as they arrive, links related events into attacks, and shows the result live.
+
+![Overview](docs/overview.jpg)
+
+## Try it
+
+Requires Go 1.27 or newer.
+
+```bash
+go run ./cmd/nazar demo
+```
+
+The command prints a password for the `admin` account. Open http://127.0.0.1:8787. The demo fills a temporary directory with a day of simulated traffic, then replays an intrusion about once a minute. Nothing outside your machine is contacted.
+
+## What it does
+
+- **Parses** syslog (RFC 3164 and 5424, with sshd and sudo fields), nginx access logs and JSON. Lines it cannot parse are kept and counted.
+- **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
+- **Ships 28 rules** mapped to MITRE ATT&CK, such as "successful SSH login after brute force".
+- **Investigates**: a search language, alert triage with notes, and a backtest that runs a draft rule against stored events.
+- **Protects itself**: three roles, Argon2id, a tamper-evident audit log, and alerts on attacks against its own login page.
+
+## How it works
+
+```mermaid
+flowchart LR
+  agent[nazar ship] -->|gzip over HTTPS| ingest[Ingest API]
+  ingest --> parse[Parsers] --> queue[Bounded queue]
+  queue --> sigma[Sigma engine] --> corr[Correlation windows]
+  corr --> db[(SQLite)]
+  sigma --> db
+  corr --> sse[Live stream] --> ui[Browser]
+  db --> api[Query API] --> ui
+```
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design decisions, the threat model and the known limits.
+
+## Measured results
+
+On an Apple M2 with 8 cores, using simulated traffic:
+
+| What | Result |
+|---|---|
+| Parse and evaluate all rules, one core | about 157,000 events/s |
+| HTTP to SQLite, 4 clients, 15 s | about 25,000 events/s, all 382,000 accepted events stored after shutdown |
+| Search on an indexed field, 382,000 events | 16 ms |
+| Free text search with no match, 382,000 events | 1.8 s |
+| False positives in 100,000 simulated benign events | 0 |
+
+The false positive figure only covers traffic from the bundled simulator. Expect to tune rules on real logs.
+
+## Run it for real
+
+```bash
+go build -o bin/nazar ./cmd/nazar
+```
+
+```bash
+./bin/nazar user add -name admin -role admin
+```
+
+```bash
+./bin/nazar serve -addr 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem
+```
+
+Create an ingest token on the Admin page. On each server, put it in `NAZAR_TOKEN` and follow the log files:
+
+```bash
+./nazar ship -url https://siem.example.com:8787 -format syslog /var/log/auth.log
+```
+
+`-rules <dir>` loads your own rules instead of the bundled ones, and `kill -HUP` reloads them. If a file is invalid, the running rules stay active.
+
+## Development
+
+```bash
+go test -race ./...
+```
+
+One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The parsers, the rule compiler and the search language are fuzzed in CI.

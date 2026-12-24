@@ -1,0 +1,46 @@
+# Architecture
+
+## Decisions
+
+**One consumer for detection.** Parsing runs in parallel on request goroutines. Detection and storage run on one goroutine, because ordered correlation needs events in order. One core evaluates about 157,000 events/s and SQLite stores about 25,000, so detection is not the bottleneck.
+
+**Refuse instead of dropping.** The queue is bounded. When it is full the server answers 429 for the whole batch and the agent retries it. An attacker who floods the system can delay events but cannot make it silently skip them.
+
+**Correlation uses event time.** Windows follow the timestamp in the log, so late batches and replays give the same result. Timestamps more than ten minutes ahead of the server clock are replaced, since a forged future date would otherwise expire every window.
+
+**Bounded state.** Each correlation tracks at most 50,000 groups and evicts the least recently used. A window never stores more entries than the rule's threshold. Someone who rotates source addresses can push out old groups but cannot exhaust memory.
+
+**One alert per attack.** After a correlation fires for a group it stays quiet for one timespan. Repeats of a plain rule on the same address, user and host within ten minutes raise a counter.
+
+**Unknown rule features are errors.** A modifier the engine does not support rejects the rule. Ignoring it would leave a rule that looks active and detects something else.
+
+**SQLite, with no full-text index.** One file is enough for the intended size, and write-ahead logging lets searches run during ingestion. A trigram index was measured on 382,000 events: free text search became about 1,000 times faster, but indexing cost 16 µs per event on top of roughly 40 µs, and the file grew by 26 %. Ingestion matters more here, and searches are normally limited by time and by indexed fields.
+
+**No frontend framework.** Log lines are written by attackers and shown in the browser. All text goes through DOM text nodes, and the content security policy allows no inline script or style. There are no third-party frontend packages to audit.
+
+## Threat model
+
+| Threat | Defence |
+|---|---|
+| Log injection to fake a source address | sshd parsing anchors to the last `from`, which sshd writes itself. Tested with crafted user names |
+| Stored XSS through log content | Text nodes only, strict CSP |
+| SQL injection through search | Values and field names are bound parameters. Fuzzed |
+| ReDoS through rules | Go regular expressions run in linear time |
+| Rule files that explode at compile time | Repeated modifiers rejected, nesting limited. The first was found while investigating a fuzzing run |
+| Decompression bombs and huge batches | Limits on compressed size, decompressed size and line count, all applied before parsing |
+| Password guessing | Limits per address and per account and address, Argon2id, same answer and similar timing for unknown accounts |
+| CSRF | `SameSite=Strict` cookies and Go's cross-origin check |
+| Stolen database | Session and ingest tokens are stored as hashes |
+| Compromised agent | A token can only write. Events carry the name of the token that sent them and cannot claim to come from Nazar |
+| Edited audit log | HMAC chain. `nazar audit verify` reports the first broken entry |
+| Credentials sent in clear text | Server and agent refuse to use the network without TLS |
+
+## Known limits
+
+- Events that were accepted but not yet stored are lost if the process is killed. The window is normally around 100 ms. A normal shutdown stores everything first.
+- Delivery is at least once. A connection that breaks after the server accepted a batch leads to duplicate events, which can inflate counts.
+- Correlation windows live in memory and start empty after a restart or a rule reload.
+- Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
+- Syslog lines without a time zone are read in the server's time zone.
+- Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing.
+- One server only. There is no clustering.
