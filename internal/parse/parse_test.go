@@ -89,6 +89,13 @@ func TestJSON(t *testing.T) {
 	}
 }
 
+func TestFutureTimestampIsClamped(t *testing.T) {
+	ev := mustParse(t, "json", `{"time":"2999-01-01T00:00:00Z"}`)
+	if !ev.Time.Equal(now) || ev.Fields["original_time"] != "2999-01-01T00:00:00Z" {
+		t.Errorf("time = %v, fields = %v", ev.Time, ev.Fields)
+	}
+}
+
 func TestRejects(t *testing.T) {
 	deep := strings.Repeat(`{"a":`, 40) + "1" + strings.Repeat("}", 40)
 	for _, c := range []struct {

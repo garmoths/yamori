@@ -1,0 +1,356 @@
+// Package sigma compiles and evaluates Sigma detection rules (https://sigmahq.io).
+package sigma
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"nazar/internal/event"
+)
+
+// Rule is a compiled detection.
+type Rule struct {
+	ID             string          `json:"id"`
+	Title          string          `json:"title"`
+	Name           string          `json:"name,omitempty"`
+	Description    string          `json:"description,omitempty"`
+	Status         string          `json:"status,omitempty"`
+	Level          string          `json:"level"`
+	Tags           []string        `json:"tags,omitempty"`
+	FalsePositives []string        `json:"falsepositives,omitempty"`
+	LogSource      event.LogSource `json:"logsource"`
+	Source         string          `json:"source"`
+
+	expr node
+}
+
+type rawRule struct {
+	ID             string               `yaml:"id"`
+	Title          string               `yaml:"title"`
+	Name           string               `yaml:"name"`
+	Description    string               `yaml:"description"`
+	Status         string               `yaml:"status"`
+	Level          string               `yaml:"level"`
+	Tags           []string             `yaml:"tags"`
+	FalsePositives []string             `yaml:"falsepositives"`
+	LogSource      event.LogSource      `yaml:"logsource"`
+	Detection      map[string]yaml.Node `yaml:"detection"`
+}
+
+// Levels orders severities from least to most urgent.
+var Levels = []string{"informational", "low", "medium", "high", "critical"}
+
+func validLevel(l string) bool {
+	for _, x := range Levels {
+		if x == l {
+			return true
+		}
+	}
+	return false
+}
+
+// Parse compiles a single rule document.
+func Parse(data []byte) (*Rule, error) {
+	var raw rawRule
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	return compile(&raw)
+}
+
+func compile(raw *rawRule) (*Rule, error) {
+	if raw.Title == "" || raw.ID == "" {
+		return nil, errors.New("title and id are required")
+	}
+	if raw.Level == "" {
+		raw.Level = "medium"
+	}
+	if !validLevel(raw.Level) {
+		return nil, fmt.Errorf("invalid level %q", raw.Level)
+	}
+	r := &Rule{ID: raw.ID, Title: raw.Title, Name: raw.Name, Description: strings.TrimSpace(raw.Description),
+		Status: raw.Status, Level: raw.Level, Tags: raw.Tags, FalsePositives: raw.FalsePositives, LogSource: raw.LogSource}
+	cond, ok := raw.Detection["condition"]
+	if !ok {
+		return nil, errors.New("detection has no condition")
+	}
+	sels := map[string]node{}
+	for name, n := range raw.Detection {
+		if name == "condition" {
+			continue
+		}
+		if name == "timeframe" {
+			return nil, errors.New("timeframe is not supported, use a correlation rule")
+		}
+		s, err := compileSelection(&n)
+		if err != nil {
+			return nil, fmt.Errorf("selection %s: %w", name, err)
+		}
+		sels[name] = s
+	}
+	conds := []*yaml.Node{&cond}
+	if cond.Kind == yaml.SequenceNode {
+		conds = cond.Content
+	}
+	var alts orNode
+	for _, c := range conds {
+		if c.Kind != yaml.ScalarNode {
+			return nil, errors.New("condition must be a string")
+		}
+		n, err := parseCondition(c.Value, sels)
+		if err != nil {
+			return nil, err
+		}
+		alts = append(alts, n)
+	}
+	if len(alts) == 0 {
+		return nil, errors.New("empty condition")
+	}
+	r.expr = alts
+	return r, nil
+}
+
+func compileSelection(n *yaml.Node) (node, error) {
+	switch n.Kind {
+	case yaml.MappingNode:
+		var and andNode
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			f, err := compileField(n.Content[i].Value, n.Content[i+1])
+			if err != nil {
+				return nil, err
+			}
+			and = append(and, f)
+		}
+		if len(and) == 0 {
+			return nil, errors.New("empty selection") // would match everything
+		}
+		return and, nil
+	case yaml.SequenceNode:
+		var or orNode
+		for _, c := range n.Content {
+			var k node
+			var err error
+			if c.Kind == yaml.ScalarNode {
+				k = keywordNode{compilePattern("*"+c.Value+"*", false)}
+			} else if k, err = compileSelection(c); err != nil {
+				return nil, err
+			}
+			or = append(or, k)
+		}
+		if len(or) == 0 {
+			return nil, errors.New("empty selection")
+		}
+		return or, nil
+	case yaml.ScalarNode:
+		if n.Value == "" {
+			return nil, errors.New("empty selection")
+		}
+		return keywordNode{compilePattern("*"+n.Value+"*", false)}, nil
+	}
+	return nil, errors.New("unsupported selection type")
+}
+
+// Match evaluates the detection only; log source routing is the engine's job.
+func (r *Rule) Match(ev *event.Event) bool {
+	return r.expr.eval(&ctx{ev: ev, lower: map[string]string{}})
+}
+
+// Engine is an immutable, concurrency-safe set of rules indexed by log source.
+type Engine struct {
+	Rules        []*Rule
+	Correlations []*Correlation
+	index        map[event.LogSource][]*Rule
+	silent       map[string]bool
+}
+
+// Silent reports whether a rule only feeds correlations and raises no alert itself.
+func (e *Engine) Silent(id string) bool { return e.silent[id] }
+
+// NewEngine indexes rules and rejects duplicate identifiers and dangling references.
+func NewEngine(rules []*Rule, cors []*Correlation) (*Engine, error) {
+	e := &Engine{Rules: rules, index: map[event.LogSource][]*Rule{}, silent: map[string]bool{}}
+	known := map[string]string{} // id or name -> id
+	add := func(key, id, src string) error {
+		if key == "" {
+			return nil
+		}
+		if _, dup := known[key]; dup {
+			return fmt.Errorf("%s: id or name %s is already used", src, key)
+		}
+		known[key] = id
+		return nil
+	}
+	for _, r := range rules {
+		if err := errors.Join(add(r.ID, r.ID, r.Source), add(r.Name, r.ID, r.Source)); err != nil {
+			return nil, err
+		}
+		k := lowerSource(r.LogSource)
+		e.index[k] = append(e.index[k], r)
+	}
+	byID := map[string]*Correlation{}
+	for _, c := range cors {
+		if err := errors.Join(add(c.ID, c.ID, c.Source), add(c.Name, c.ID, c.Source)); err != nil {
+			return nil, err
+		}
+		byID[c.ID] = c
+	}
+	loud := map[string]bool{}
+	for _, c := range cors {
+		c.RuleIDs = nil
+		for _, ref := range c.Refs {
+			id, ok := known[ref]
+			if !ok {
+				return nil, fmt.Errorf("%s: unknown rule reference %q", c.Source, ref)
+			}
+			c.RuleIDs = append(c.RuleIDs, id)
+			e.silent[id] = true
+			loud[id] = loud[id] || c.Generate
+		}
+	}
+	for id := range loud {
+		if loud[id] {
+			delete(e.silent, id)
+		}
+	}
+	// Order correlations so that each runs after the ones it depends on.
+	const visiting, done = 1, 2
+	state := map[string]int{}
+	var visit func(c *Correlation) error
+	visit = func(c *Correlation) error {
+		switch state[c.ID] {
+		case visiting:
+			return fmt.Errorf("%s: correlation %s depends on itself", c.Source, c.ID)
+		case done:
+			return nil
+		}
+		state[c.ID] = visiting
+		for _, id := range c.RuleIDs {
+			if dep := byID[id]; dep != nil {
+				if err := visit(dep); err != nil {
+					return err
+				}
+			}
+		}
+		state[c.ID] = done
+		e.Correlations = append(e.Correlations, c)
+		return nil
+	}
+	for _, c := range cors {
+		if err := visit(c); err != nil {
+			return nil, err
+		}
+	}
+	return e, nil
+}
+
+func lowerSource(l event.LogSource) event.LogSource {
+	return event.LogSource{Product: strings.ToLower(l.Product), Service: strings.ToLower(l.Service), Category: strings.ToLower(l.Category)}
+}
+
+// Match returns every rule that fires. A rule that leaves part of its log source empty
+// applies to any value there, so at most eight index buckets are consulted.
+func (e *Engine) Match(ev *event.Event) []*Rule {
+	src := lowerSource(ev.Source)
+	c := &ctx{ev: ev, lower: map[string]string{}}
+	var out []*Rule
+	for mask := range 8 {
+		k := src
+		if mask&1 != 0 {
+			if k.Product == "" {
+				continue
+			}
+			k.Product = ""
+		}
+		if mask&2 != 0 {
+			if k.Service == "" {
+				continue
+			}
+			k.Service = ""
+		}
+		if mask&4 != 0 {
+			if k.Category == "" {
+				continue
+			}
+			k.Category = ""
+		}
+		for _, r := range e.index[k] {
+			if r.expr.eval(c) {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// LoadFS loads every .yml and .yaml file below root. Files may hold several documents.
+func LoadFS(fsys fs.FS) (*Engine, error) {
+	var rules []*Rule
+	var cors []*Correlation
+	var errs []error
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ext := path.Ext(p); d.IsDir() || (ext != ".yml" && ext != ".yaml") {
+			return nil
+		}
+		f, err := fsys.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		dec := yaml.NewDecoder(f)
+		for {
+			var doc yaml.Node
+			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+				return nil
+			} else if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", p, err))
+				return nil
+			}
+			if len(doc.Content) == 1 && doc.Content[0].Tag == "!!null" {
+				continue // a trailing "---" yields an empty document
+			}
+			r, c, err := compileDoc(&doc)
+			switch {
+			case err != nil:
+				errs = append(errs, fmt.Errorf("%s: %w", p, err))
+			case r != nil:
+				r.Source = p
+				rules = append(rules, r)
+			default:
+				c.Source = p
+				cors = append(cors, c)
+			}
+		}
+	})
+	if err = errors.Join(append(errs, err)...); err != nil {
+		return nil, err
+	}
+	return NewEngine(rules, cors)
+}
+
+func compileDoc(doc *yaml.Node) (*Rule, *Correlation, error) {
+	var probe struct {
+		Correlation *yaml.Node `yaml:"correlation"`
+	}
+	if err := doc.Decode(&probe); err != nil {
+		return nil, nil, err
+	}
+	if probe.Correlation != nil {
+		c, err := compileCorrelation(doc)
+		return nil, c, err
+	}
+	var raw rawRule
+	if err := doc.Decode(&raw); err != nil {
+		return nil, nil, err
+	}
+	r, err := compile(&raw)
+	return r, nil, err
+}

@@ -16,6 +16,9 @@ import (
 // MaxLine is the largest single record accepted, in bytes.
 const MaxLine = 256 << 10
 
+// MaxSkew is how far ahead of the server clock an event may claim to be.
+const MaxSkew = 10 * time.Minute
+
 var (
 	ErrEmpty   = errors.New("empty line")
 	ErrTooLong = errors.New("line exceeds maximum length")
@@ -49,6 +52,11 @@ func Line(format, line string, now time.Time) (*event.Event, error) {
 	}
 	ev.ID, ev.Received = event.NewID(), now.UTC()
 	if ev.Time.IsZero() {
+		ev.Time = now
+	}
+	// Correlation windows run on event time, so a forged future timestamp must not be trusted.
+	if ev.Time.After(now.Add(MaxSkew)) {
+		ev.Fields["original_time"] = ev.Time.UTC().Format(time.RFC3339)
 		ev.Time = now
 	}
 	ev.Time = ev.Time.UTC()
