@@ -26,6 +26,8 @@
 
 **The journal is read with a cursor.** `nazar ship -journal` runs `journalctl` and stores its cursor with the position, so entries written while the agent was stopped are sent when it returns.
 
+**Syslog is accepted, but not trusted.** Network devices cannot run an agent, and syslog has neither a sign-in nor confirmations. Only named networks may send, and every event carries the address it came from. Over TCP a full queue makes the sender wait. Over UDP that is impossible, so messages that must be dropped are counted and raise an alert.
+
 **The first administrator needs a setup code.** It is printed on the server's console. Without it, whoever finds a fresh server first would own it.
 
 **Unknown rule features are errors.** A modifier the engine does not support rejects the rule. Ignoring it would leave a rule that looks active and detects something else.
@@ -40,6 +42,8 @@
 |---|---|
 | Log injection to fake a source address | sshd parsing anchors to the last `from`, which sshd writes itself. Tested with crafted user names |
 | Forged entries from local users (`logger -t sshd`) | With journald, the program that really wrote the entry is checked. Plain syslog cannot show this |
+| Flooding the syslog port to hide an attack | Losses inside the server are counted and raise an alert. Memory, connections and remembered senders are limited |
+| Text inside a message that imitates a firewall header | Headers are only read at the start of a message. Tested with crafted user names |
 | Stopping the agent to hide an attack | Heartbeats, see above |
 | Log content that acts as markup in chat messages or reports | Special characters are neutralized, evidence is fenced. Tested with crafted names |
 | Stored XSS through log content | Text nodes only, strict CSP |
@@ -73,4 +77,8 @@
 - The incident list reads the newest 5,000 alerts of the chosen period.
 - The journald, auditd and CloudTrail parsers were tested with samples written from their documentation, not with logs from production systems.
 - TOTP does not stop a phishing page that relays the code at once. Passkeys would.
+- Syslog senders are identified only by address. UDP addresses can be forged, and an allowed device can claim any host name. Use TLS or a separate management network.
+- UDP messages that the operating system drops before Nazar reads them are not counted.
+- The firewall parsers were tested with samples written from memory of the vendors' formats, not with real devices.
+- A firewall names machines by address only, so a scan that starts from a server under attack appears as a separate incident.
 - One server only. There is no clustering.

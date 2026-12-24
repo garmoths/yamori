@@ -16,10 +16,11 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 
 ## What it does
 
-- **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail and JSON. Lines it cannot parse are kept and counted.
+- **Collects** from servers with its own agent, and from firewalls, routers and switches over syslog (UDP, TCP or TLS).
+- **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
-- **Ships 40 rules** mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
+- **Ships 49 rules** mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
 - **Knows bad addresses**: import any public feed of addresses, domains or file hashes. New log lines are checked as they arrive, stored ones on request.
 - **Supports a team**: alerts and incidents have an owner, a status and a work history. Machines, accounts and addresses are ranked by risk.
 - **Investigates**: a search language over all events, with counts per field.
@@ -34,6 +35,7 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 ```mermaid
 flowchart LR
   agent[nazar ship] -->|gzip over HTTPS| ingest[Ingest API]
+  device[Network devices] -->|syslog| receive[Receiver] --> parse
   ingest --> parse[Parsers] --> queue[Bounded queue]
   lists[Threat lists] --> enrich
   queue --> enrich[Enrichment] --> sigma[Sigma engine] --> corr[Correlation windows]
@@ -56,6 +58,9 @@ On an Apple M2 with 8 cores, using simulated traffic:
 | The same with a threat list of 100,000 domains | about 20,700 events/s, 89 MB of memory |
 | Server killed 10 times with `kill -9` while an agent sends 600,000 lines | none lost, none duplicated |
 | Agent killed 25 times with `kill -9` while it reads 100,000 journal entries (imitated `journalctl`) | none lost, none duplicated |
+| Syslog over TCP, 200,000 messages | all stored |
+| Syslog over UDP, 50,000 messages at 10,000/s | all stored |
+| Syslog over UDP, 200,000 messages at 100,000/s | 10,000 lost, all of them counted and reported |
 | Search on an indexed field, 382,000 events | 16 ms |
 | Free text search with no match, 382,000 events | 1.8 s |
 | False positives in 100,000 simulated benign events | 0 |
@@ -90,6 +95,14 @@ Two ways to keep it running:
 ```
 
 Use one token per server and give it the server's name: the name identifies the machine when a log line does not, and the alert about a silent server is tied to it.
+
+**Connect network devices** by adding these options to `nazar serve`, then point the syslog output of the devices at that port. Syslog has no sign-in, so only the networks you name may send:
+
+```bash
+./bin/nazar serve -addr 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem -syslog-addr 0.0.0.0:5514 -syslog-allow 10.0.5.0/24
+```
+
+`-syslog-tls-addr` does the same over TLS. The Log sources page lists every device, and also addresses that were refused.
 
 CloudTrail delivers files with many records each. Split them into lines and ship the result with `-format cloudtrail`:
 

@@ -62,7 +62,7 @@ export function alerts({ params, path, go, user, changed }) {
         e.src_ip && [h('dt', {}, t('Source')), h('dd', {}, h('a', { class: 'mono', href: assetLink('address', e.src_ip) }, e.src_ip))],
         e.user && [h('dt', {}, t('Account')), h('dd', {}, h('a', { class: 'mono', href: host ? assetLink('account', `${e.user}@${host}`) : searchLink(`user:${quote(e.user)}`) }, e.user))],
         host && [h('dt', {}, t('Machine')), h('dd', {}, h('a', { class: 'mono', href: assetLink('host', host) }, host))],
-        Object.entries(e).filter(([k]) => !['src_ip', 'user', 'host'].includes(k)).map(([k, v]) => [k === 'threat_indicator' ? h('dt', {}, t('On threat list')) : h('dt', { class: 'mono' }, k), h('dd', { class: 'mono' }, v)]),
+        Object.entries(e).filter(([k]) => !['src_ip', 'user', 'host'].includes(k)).map(([k, v]) => [k === 'threat_indicator' ? h('dt', {}, t('On threat list')) : k === 'dst_ip' ? h('dt', {}, t('Destination')) : h('dt', { class: 'mono' }, k), h('dd', { class: 'mono' }, v)]),
         h('dt', {}, t('Seen')), h('dd', { class: 'num' }, stamp(a.first_seen), a.first_seen !== a.last_seen && ` – ${clock(a.last_seen)} (${span(new Date(a.last_seen) - new Date(a.first_seen))})`),
         h('dt', {}, t('Events')), h('dd', { class: 'num' }, count(a.count)),
         techniques.length > 0 && [h('dt', {}, t('Technique')), h('dd', {}, techniques.map((x) => h('div', {}, `${x} ${techniqueName(x)}`)))],
