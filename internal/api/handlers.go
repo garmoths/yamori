@@ -80,7 +80,8 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 		ev.Fields["agent"] = agent // provenance is set by the server, never by the sender
 		evs = append(evs, ev)
 	}
-	switch err := s.pipe.Submit(evs); {
+	stored, err := s.pipe.Submit(evs)
+	switch {
 	case errors.Is(err, pipeline.ErrFull):
 		w.Header().Set("Retry-After", "1")
 		return fail(http.StatusTooManyRequests, "ingest queue is full, retry the whole batch")
@@ -88,6 +89,16 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusServiceUnavailable, "shutting down")
 	case err != nil:
 		return err
+	}
+	// Acknowledge only what is on disk. The agent keeps a batch until it sees this answer, so
+	// a crash at any point leads to a repeat and never to a gap.
+	select {
+	case err := <-stored:
+		if err != nil {
+			return fail(http.StatusServiceUnavailable, "events could not be stored, retry the whole batch")
+		}
+	case <-r.Context().Done():
+		return r.Context().Err()
 	}
 	return reply(w, http.StatusAccepted, map[string]int{"accepted": len(evs), "unparsed": unparsed})
 }

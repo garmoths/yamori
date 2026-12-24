@@ -32,6 +32,7 @@ func event1(t testing.TB, l simulate.Line, now time.Time) *event.Event {
 // Every bundled rule that can alert must fire on the simulated intrusion. The rules about
 // Nazar itself need the server and are covered by the api tests.
 func TestAttackCoversEveryRule(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
 	for seed := range uint64(20) {
 		d := detector(t)
@@ -56,6 +57,7 @@ func TestAttackCoversEveryRule(t *testing.T) {
 }
 
 func TestAttackEndsOnTime(t *testing.T) {
+	t.Parallel()
 	end := time.Now()
 	lines := simulate.Attack(rand.New(rand.NewPCG(1, 1)), end)
 	if got := lines[len(lines)-1].At; !got.Equal(end) {
@@ -64,6 +66,7 @@ func TestAttackEndsOnTime(t *testing.T) {
 }
 
 func TestBenignTrafficIsQuiet(t *testing.T) {
+	t.Parallel()
 	d := detector(t)
 	r := rand.New(rand.NewPCG(7, 7))
 	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)

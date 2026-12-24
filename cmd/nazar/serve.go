@@ -196,7 +196,10 @@ func traffic(ctx context.Context, p *pipeline.Pipeline) {
 				evs = append(evs, ev)
 			}
 		}
-		for errors.Is(p.Submit(evs), pipeline.ErrFull) && ctx.Err() == nil {
+		for ctx.Err() == nil {
+			if _, err := p.Submit(evs); !errors.Is(err, pipeline.ErrFull) {
+				return
+			}
 			time.Sleep(50 * time.Millisecond)
 		}
 	}

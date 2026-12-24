@@ -281,7 +281,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 // observeLogin feeds Nazar's own sign-ins to the detection pipeline.
 func (s *Server) observeLogin(name, ip, outcome string) {
 	now := time.Now().UTC()
-	err := s.pipe.Submit([]*event.Event{{ID: event.NewID(), Time: now, Received: now, Host: "nazar",
+	_, err := s.pipe.Submit([]*event.Event{{ID: event.NewID(), Time: now, Received: now, Host: "nazar",
 		Source: event.LogSource{Product: "nazar", Service: "auth"}, Message: "nazar login " + outcome,
 		Fields: map[string]any{"action": "login", "outcome": outcome, "user": name, "src_ip": ip}}})
 	if err != nil {

@@ -31,6 +31,11 @@ type Sink interface {
 // Stats are cumulative counters.
 type Stats struct{ Accepted, Rejected, Stored, Failed, Alerts atomic.Int64 }
 
+type item struct {
+	events []*event.Event
+	done   chan error
+}
+
 // Pipeline has a bounded queue and a single consumer. One consumer keeps events in order,
 // which temporal correlation depends on.
 type Pipeline struct {
@@ -38,7 +43,7 @@ type Pipeline struct {
 	detector atomic.Pointer[detect.Detector]
 	sink     Sink
 	notify   func([]detect.Alert)
-	queue    chan []*event.Event
+	queue    chan item
 	slots    chan struct{} // one per queued event
 	mu       sync.Mutex
 	closed   bool
@@ -47,7 +52,7 @@ type Pipeline struct {
 
 // New starts the consumer. capacity bounds how many events may wait in memory.
 func New(d *detect.Detector, sink Sink, capacity int, notify func([]detect.Alert)) *Pipeline {
-	p := &Pipeline{sink: sink, notify: notify, queue: make(chan []*event.Event, capacity),
+	p := &Pipeline{sink: sink, notify: notify, queue: make(chan item, capacity),
 		slots: make(chan struct{}, capacity), done: make(chan struct{})}
 	p.detector.Store(d)
 	go p.run()
@@ -64,26 +69,29 @@ func (p *Pipeline) SetDetector(d *detect.Detector) { p.detector.Store(d) }
 func (p *Pipeline) Depth() int { return len(p.slots) }
 
 // Submit queues events all-or-nothing, so a client can safely retry a refused batch.
-func (p *Pipeline) Submit(evs []*event.Event) error {
+// The returned channel yields the storage result once; callers may ignore it.
+func (p *Pipeline) Submit(evs []*event.Event) (<-chan error, error) {
+	done := make(chan error, 1)
 	if len(evs) == 0 {
-		return nil
+		done <- nil
+		return done, nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
-		return ErrClosed
+		return nil, ErrClosed
 	}
 	// Submitters are serialized and the consumer only frees slots, so this check holds.
 	if cap(p.slots)-len(p.slots) < len(evs) {
 		p.Stats.Rejected.Add(int64(len(evs)))
-		return ErrFull
+		return nil, ErrFull
 	}
 	for range evs {
 		p.slots <- struct{}{}
 	}
-	p.queue <- evs
+	p.queue <- item{evs, done}
 	p.Stats.Accepted.Add(int64(len(evs)))
-	return nil
+	return done, nil
 }
 
 // Close stops intake and waits until everything queued is stored.
@@ -100,7 +108,7 @@ func (p *Pipeline) Close() {
 func (p *Pipeline) run() {
 	defer close(p.done)
 	for first := range p.queue {
-		batch := first
+		batch, waiting := first.events, []chan error{first.done}
 		timeout := time.After(batchWait)
 	fill:
 		for len(batch) < batchSize {
@@ -109,19 +117,23 @@ func (p *Pipeline) run() {
 				if !ok {
 					break fill
 				}
-				batch = append(batch, more...)
+				batch = append(batch, more.events...)
+				waiting = append(waiting, more.done)
 			case <-timeout:
 				break fill
 			}
 		}
-		p.flush(batch)
+		err := p.flush(batch)
+		for _, w := range waiting {
+			w <- err
+		}
 		for range batch {
 			<-p.slots
 		}
 	}
 }
 
-func (p *Pipeline) flush(batch []*event.Event) {
+func (p *Pipeline) flush(batch []*event.Event) error {
 	d := p.detector.Load()
 	latest := map[string]int{}
 	var alerts []detect.Alert
@@ -144,12 +156,13 @@ func (p *Pipeline) flush(batch []*event.Event) {
 	}
 	if err != nil {
 		p.Stats.Failed.Add(int64(len(batch)))
-		slog.Error("batch lost", "events", len(batch), "alerts", len(alerts), "err", err)
-		return
+		slog.Error("batch not stored", "events", len(batch), "alerts", len(alerts), "err", err)
+		return err
 	}
 	p.Stats.Stored.Add(int64(len(batch)))
 	p.Stats.Alerts.Add(int64(len(alerts)))
 	if len(alerts) > 0 && p.notify != nil {
 		p.notify(alerts)
 	}
+	return nil
 }
