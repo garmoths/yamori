@@ -172,6 +172,9 @@ func FuzzLine(f *testing.F) {
 	f.Add("syslog", "Dec 24 21:58:01 web1 sshd[812]: Failed password for root from 1.2.3.4 port 1 ssh2")
 	f.Add("nginx", `1.1.1.1 - - [24/Dec/2026:21:00:00 +0300] "GET /%25 HTTP/1.1" 200 12 "-" "x"`)
 	f.Add("json", `{"a":{"b":[1,{"c":null}]}}`)
+	f.Add("windows", `{"winlog":{"channel":"Security","event_id":4688,"computer_name":"PC1","event_data":{"NewProcessName":"C:\\y.exe","IpAddress":"::ffff:1.2.3.4"}}}`)
+	f.Add("windows", `{"Event":{"System":{"EventID":{"#text":12,"#attributes":{"Qualifiers":0}},"Channel":"Microsoft-Windows-Sysmon/Operational"},"UserData":{"X":{"EventType":"DeleteKey"}}}}`)
+	f.Add("windows", `{"EventTime":"2026-12-24 10:00:00","Hostname":"PC1","Channel":"System","EventID":"7045","List":[1,"ş"]}`)
 	f.Fuzz(func(t *testing.T, format, line string) {
 		ev, err := Line(format, line, now)
 		if err == nil && (ev.ID == "" || ev.Fields == nil || ev.Time.IsZero()) {
