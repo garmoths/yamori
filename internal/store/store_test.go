@@ -37,7 +37,7 @@ func seed(t *testing.T, s *Store) {
 		mk("1", "web1", "login failed 100%", map[string]any{"user": "root", "src_ip": "10.0.0.1", "ok": false, "n": int64(500)}),
 		mk("2", "web2", "login fine", map[string]any{"user": "Bob", "src_ip": "10.0.0.2", "ok": true, "n": int64(200), "a.b": "x"}),
 		mk("3", "db1", "it's a \"quote\"", map[string]any{"big": int64(9007199254740993), "n": "900"}),
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestPaginationVisitsEachEventOnce(t *testing.T) {
 	for i := range 25 { // many share a timestamp, which a time-only cursor would skip
 		evs = append(evs, &event.Event{ID: fmt.Sprint(i), Time: t0.Add(time.Duration(i/10) * time.Second), Fields: map[string]any{}})
 	}
-	if err := s.Save(ctx, evs, nil); err != nil {
+	if err := s.Save(ctx, evs, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
@@ -145,10 +145,10 @@ func TestAlertUpdateKeepsTriage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(s.Save(ctx, nil, []detect.Alert{a}))
+	must(s.Save(ctx, nil, []detect.Alert{a}, nil))
 	must(s.TriageAlert(ctx, "a", "investigating", "looking", "eve"))
 	a.Count = 9
-	must(s.Save(ctx, nil, []detect.Alert{a}))
+	must(s.Save(ctx, nil, []detect.Alert{a}, nil))
 	got, err := s.Alert(ctx, "a")
 	must(err)
 	if got.Count != 9 || got.Status != "investigating" || got.Note != "looking" {

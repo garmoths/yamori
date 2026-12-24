@@ -419,3 +419,31 @@ func TestStreamOutlivesReadTimeout(t *testing.T) {
 	}
 	t.Error("the read timeout closed the stream")
 }
+
+func TestRepeatedBatchIsStoredOnce(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	c, tok := e.as(""), "Bearer "+e.token()
+	stream := strings.Repeat("ab", 16)
+	post := func(tok, offset, body string) int {
+		code, _ := c.do("POST", "/api/v1/ingest?format=json", body, "Authorization", tok, "Nazar-Stream", stream, "Nazar-Offset", offset)
+		return code
+	}
+	for range 2 {
+		if code := post(tok, "0", "{\"n\":1}\n\n{\"n\":2}\n"); code != 202 {
+			t.Fatalf("status %d", code)
+		}
+	}
+	post(tok, "9", "{\"n\":2}\n{\"n\":3}\n") // overlaps: the blank line takes one byte, so n=2 starts at 9
+	if n := e.pipe.Stats.Stored.Load(); n != 3 {
+		t.Errorf("stored %d events, want 3", n)
+	}
+	if post("Bearer "+e.token(), "0", "{}\n"); e.pipe.Stats.Stored.Load() != 4 {
+		t.Error("the same stream name under another token was treated as a repeat")
+	}
+	for _, bad := range []string{"-1", "x", "99999999999999999999"} {
+		if code := post(tok, bad, "{}\n"); code != 400 {
+			t.Errorf("offset %s: %d", bad, code)
+		}
+	}
+}

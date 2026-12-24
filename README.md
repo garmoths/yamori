@@ -20,6 +20,7 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Ships 28 rules** mapped to MITRE ATT&CK, such as "successful SSH login after brute force".
 - **Investigates**: a search language, alert triage with notes, and a backtest that runs a draft rule against stored events.
+- **Survives crashes**: the server confirms a batch only after storing it, and recognizes repeats from its agent.
 - **Protects itself**: three roles, Argon2id, a tamper-evident audit log, and alerts on attacks against its own login page.
 
 ## How it works
@@ -44,7 +45,8 @@ On an Apple M2 with 8 cores, using simulated traffic:
 | What | Result |
 |---|---|
 | Parse and evaluate all rules, one core | about 157,000 events/s |
-| HTTP to SQLite, 4 clients, 15 s | about 25,000 events/s, all 382,000 accepted events stored after shutdown |
+| HTTP to SQLite, 4 clients, 15 s, acknowledged after storage | about 22,000 events/s, 57 MB of memory |
+| Server killed 10 times with `kill -9` while an agent sends 600,000 lines | none lost, none duplicated |
 | Search on an indexed field, 382,000 events | 16 ms |
 | Free text search with no match, 382,000 events | 1.8 s |
 | False positives in 100,000 simulated benign events | 0 |

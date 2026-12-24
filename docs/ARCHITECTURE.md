@@ -2,9 +2,11 @@
 
 ## Decisions
 
-**One consumer for detection.** Parsing runs in parallel on request goroutines. Detection and storage run on one goroutine, because ordered correlation needs events in order. One core evaluates about 157,000 events/s and SQLite stores about 25,000, so detection is not the bottleneck.
+**One consumer for detection.** Parsing runs in parallel on request goroutines. Detection and storage run on one goroutine, because ordered correlation needs events in order. One core evaluates about 157,000 events/s and the full path to SQLite handles about 22,000, so detection is not the bottleneck.
 
 **Refuse instead of dropping.** The queue is bounded. When it is full the server answers 429 for the whole batch and the agent retries it. An attacker who floods the system can delay events but cannot make it silently skip them.
+
+**Confirm after storing, then skip repeats.** The server answers 202 only when a batch is on disk, and the agent moves its saved position only after that answer. A crash therefore repeats lines instead of losing them. Each request names the file and byte offset it starts from. The server stores the position in the same transaction as the events and skips anything before it, so repeats do not reach detection either.
 
 **Correlation uses event time.** Windows follow the timestamp in the log, so late batches and replays give the same result. Timestamps more than ten minutes ahead of the server clock are replaced, since a forged future date would otherwise expire every window.
 
@@ -37,8 +39,8 @@
 
 ## Known limits
 
-- Events that were accepted but not yet stored are lost if the process is killed. The window is normally around 100 ms. A normal shutdown stores everything first.
-- Delivery is at least once. A connection that breaks after the server accepted a batch leads to duplicate events, which can inflate counts.
+- "Stored" means handed to the operating system. SQLite runs with `synchronous=NORMAL`, so a power failure, unlike a process crash, can lose the most recent transactions.
+- Repeats are only recognized for senders that give a position, as `nazar ship` does. Other clients that retry can create duplicates.
 - Correlation windows live in memory and start empty after a restart or a rule reload.
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
 - Syslog lines without a time zone are read in the server's time zone.

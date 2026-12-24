@@ -144,7 +144,7 @@ func TestStopsOnBadToken(t *testing.T) {
 	if err := s.Run(context.Background()); !errors.Is(err, errRejected) {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := os.Stat(p + ".state"); err == nil {
-		t.Error("position was saved for a batch that was never accepted")
+	if b, _ := os.ReadFile(p + ".state"); !strings.Contains(string(b), `"offset":0`) {
+		t.Errorf("position moved for a batch that was never accepted: %s", b)
 	}
 }

@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS alerts (
 	status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS alerts_seen ON alerts(last_seen);
+CREATE TABLE IF NOT EXISTS streams (
+	id TEXT PRIMARY KEY,
+	position INTEGER NOT NULL,
+	updated INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS users (
 	id INTEGER PRIMARY KEY,
 	name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -127,8 +132,18 @@ func Open(dir string) (*Store, error) {
 
 func (s *Store) Close() error { return errors.Join(s.r.Close(), s.w.Close()) }
 
-// Save writes a batch of events and alerts in one transaction.
-func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Alert) error {
+// Position returns how far a stream has been stored.
+func (s *Store) Position(ctx context.Context, stream string) (n int64, err error) {
+	err = s.r.QueryRowContext(ctx, `SELECT position FROM streams WHERE id=?`, stream).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return n, err
+}
+
+// Save writes events, alerts and stream positions in one transaction, so a position never
+// claims more than what is stored.
+func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Alert, positions map[string]int64) error {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -155,6 +170,12 @@ func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Al
 			first_seen=excluded.first_seen, last_seen=excluded.last_seen, count=excluded.count, event_ids=excluded.event_ids`,
 			a.ID, a.RuleID, a.Title, a.Level, a.Kind, toJSON(a.Tags), a.Host, toJSON(a.Entity),
 			a.FirstSeen.UnixMicro(), a.LastSeen.UnixMicro(), a.Count, toJSON(a.EventIDs)); err != nil {
+			return err
+		}
+	}
+	for id, n := range positions {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO streams(id,position,updated) VALUES(?,?,?)
+			ON CONFLICT(id) DO UPDATE SET position=excluded.position, updated=excluded.updated`, id, n, time.Now().UnixMicro()); err != nil {
 			return err
 		}
 	}
@@ -319,8 +340,11 @@ func affected(res sql.Result, err error) error {
 	return nil
 }
 
-// Purge deletes events older than the cutoff in small batches so ingestion is not stalled.
+// Purge deletes events and idle streams older than the cutoff in small batches so ingestion is not stalled.
 func (s *Store) Purge(ctx context.Context, before time.Time) (int64, error) {
+	if _, err := s.w.ExecContext(ctx, `DELETE FROM streams WHERE updated < ?`, before.UnixMicro()); err != nil {
+		return 0, err
+	}
 	var total int64
 	for {
 		res, err := s.w.ExecContext(ctx, `DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE ts < ? LIMIT 5000)`, before.UnixMicro())

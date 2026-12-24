@@ -23,9 +23,18 @@ var (
 	ErrClosed = errors.New("pipeline is shutting down")
 )
 
-// Sink persists a batch atomically.
+// Sink persists a batch atomically, together with how far each stream has been read.
 type Sink interface {
-	Save(context.Context, []*event.Event, []detect.Alert) error
+	Save(ctx context.Context, evs []*event.Event, alerts []detect.Alert, positions map[string]int64) error
+	Position(ctx context.Context, stream string) (int64, error)
+}
+
+// Source locates events in a file that an agent follows. Offsets[i] is where event i starts
+// and End is where the batch ends. The zero value means the sender gave no position.
+type Source struct {
+	Stream  string
+	Offsets []int64
+	End     int64
 }
 
 // Stats are cumulative counters.
@@ -33,6 +42,7 @@ type Stats struct{ Accepted, Rejected, Stored, Failed, Alerts atomic.Int64 }
 
 type item struct {
 	events []*event.Event
+	source Source
 	done   chan error
 }
 
@@ -71,6 +81,11 @@ func (p *Pipeline) Depth() int { return len(p.slots) }
 // Submit queues events all-or-nothing, so a client can safely retry a refused batch.
 // The returned channel yields the storage result once; callers may ignore it.
 func (p *Pipeline) Submit(evs []*event.Event) (<-chan error, error) {
+	return p.SubmitFrom(evs, Source{})
+}
+
+// SubmitFrom also skips events the same stream has already delivered.
+func (p *Pipeline) SubmitFrom(evs []*event.Event, src Source) (<-chan error, error) {
 	done := make(chan error, 1)
 	if len(evs) == 0 {
 		done <- nil
@@ -89,7 +104,7 @@ func (p *Pipeline) Submit(evs []*event.Event) (<-chan error, error) {
 	for range evs {
 		p.slots <- struct{}{}
 	}
-	p.queue <- item{evs, done}
+	p.queue <- item{evs, src, done}
 	p.Stats.Accepted.Add(int64(len(evs)))
 	return done, nil
 }
@@ -108,32 +123,65 @@ func (p *Pipeline) Close() {
 func (p *Pipeline) run() {
 	defer close(p.done)
 	for first := range p.queue {
-		batch, waiting := first.events, []chan error{first.done}
+		items, n := []item{first}, len(first.events)
 		timeout := time.After(batchWait)
 	fill:
-		for len(batch) < batchSize {
+		for n < batchSize {
 			select {
 			case more, ok := <-p.queue:
 				if !ok {
 					break fill
 				}
-				batch = append(batch, more.events...)
-				waiting = append(waiting, more.done)
+				items, n = append(items, more), n+len(more.events)
 			case <-timeout:
 				break fill
 			}
 		}
-		err := p.flush(batch)
-		for _, w := range waiting {
-			w <- err
+		batch, positions, err := p.fresh(items)
+		if err == nil {
+			err = p.flush(batch, positions)
+		} else {
+			p.Stats.Failed.Add(int64(n))
+			slog.Error("stream position not readable", "err", err)
 		}
-		for range batch {
+		for _, it := range items {
+			it.done <- err
+		}
+		for range n {
 			<-p.slots
 		}
 	}
 }
 
-func (p *Pipeline) flush(batch []*event.Event) error {
+// fresh drops events that were stored before. It runs on the single consumer, so a retry
+// that overtakes its original request is still recognized.
+func (p *Pipeline) fresh(items []item) ([]*event.Event, map[string]int64, error) {
+	var batch []*event.Event
+	positions := map[string]int64{}
+	for _, it := range items {
+		src := it.source
+		if src.Stream == "" {
+			batch = append(batch, it.events...)
+			continue
+		}
+		at, ok := positions[src.Stream]
+		if !ok {
+			var err error
+			if at, err = p.sink.Position(context.Background(), src.Stream); err != nil {
+				return nil, nil, err
+			}
+		}
+		for i, ev := range it.events {
+			if src.Offsets[i] >= at {
+				batch = append(batch, ev)
+			}
+		}
+		positions[src.Stream] = max(at, src.End)
+	}
+	return batch, positions, nil
+}
+
+func (p *Pipeline) flush(batch []*event.Event, positions map[string]int64) error {
 	d := p.detector.Load()
 	latest := map[string]int{}
 	var alerts []detect.Alert
@@ -149,7 +197,7 @@ func (p *Pipeline) flush(batch []*event.Event) error {
 	}
 	var err error
 	for attempt := range 3 {
-		if err = p.sink.Save(context.Background(), batch, alerts); err == nil {
+		if err = p.sink.Save(context.Background(), batch, alerts, positions); err == nil {
 			break
 		}
 		time.Sleep(time.Duration(attempt+1) * 100 * time.Millisecond)

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -19,9 +20,16 @@ type fakeSink struct {
 	fail   int
 	events int
 	alerts []detect.Alert
+	pos    map[string]int64
 }
 
-func (f *fakeSink) Save(_ context.Context, e []*event.Event, a []detect.Alert) error {
+func (f *fakeSink) Position(_ context.Context, stream string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pos[stream], nil
+}
+
+func (f *fakeSink) Save(_ context.Context, e []*event.Event, a []detect.Alert, pos map[string]int64) error {
 	if f.gate != nil {
 		<-f.gate
 	}
@@ -32,6 +40,10 @@ func (f *fakeSink) Save(_ context.Context, e []*event.Event, a []detect.Alert) e
 		return errors.New("disk busy")
 	}
 	f.events += len(e)
+	if f.pos == nil {
+		f.pos = map[string]int64{}
+	}
+	maps.Copy(f.pos, pos)
 	f.alerts = append(f.alerts, a...)
 	return nil
 }
@@ -119,5 +131,29 @@ func TestSubmitterLearnsWhetherEventsWereStored(t *testing.T) {
 		if err := <-done; (err != nil) != wantErr {
 			t.Errorf("batch %d: err = %v, want failure %v", i, err, wantErr)
 		}
+	}
+}
+
+func TestRepeatedDeliveryIsCountedOnce(t *testing.T) {
+	s := &fakeSink{}
+	p := New(detector(t), s, 100, nil)
+	send := func(stream string, offsets ...int64) {
+		t.Helper()
+		if _, err := p.SubmitFrom(batch(len(offsets)), Source{stream, offsets, offsets[len(offsets)-1] + 10}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send("a", 0, 10, 20)
+	send("a", 0, 10, 20)      // identical retry, possibly in the same flush
+	send("a", 10, 20, 30)     // retry with a different split
+	send("b", 0, 10)          // another file starts at zero as well
+	time.Sleep(3 * batchWait) // force the next one into a later flush
+	send("a", 30, 40)
+	p.Close()
+	if s.events != 7 {
+		t.Errorf("stored %d events, want 5 from a and 2 from b", s.events)
+	}
+	if c := s.alerts[len(s.alerts)-1].Count; c != 7 {
+		t.Errorf("detection counted %d, want 7", c)
 	}
 }

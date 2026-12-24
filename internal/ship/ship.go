@@ -1,4 +1,4 @@
-// Package ship follows a log file and delivers its lines to a Nazar server at least once.
+// Package ship follows a log file and delivers its lines to a Nazar server.
 package ship
 
 import (
@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +27,8 @@ const (
 )
 
 // Shipper follows one file. The saved position only moves after the server has accepted a
-// batch, so a crash or outage repeats lines instead of losing them.
+// batch, so a crash or outage repeats lines instead of losing them. Every request names the
+// file and the byte offset, which lets the server recognize and skip the repeats.
 type Shipper struct {
 	Path, StateFile string
 	URL, Token      string // URL includes the format parameter
@@ -34,9 +37,11 @@ type Shipper struct {
 
 	file   *os.File
 	offset int64
+	stream string // random name for the current file contents
 }
 
 type state struct {
+	Stream string `json:"stream"`
 	Offset int64  `json:"offset"`
 	Head   string `json:"head"` // first bytes of the file, to recognize it after a restart
 }
@@ -81,14 +86,21 @@ func (s *Shipper) step(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		s.file, s.offset = f, s.restore(f)
+		s.file = f
+		if !s.restore() {
+			if err := s.begin(); err != nil {
+				return false, err
+			}
+		}
 	}
 	info, err := s.file.Stat()
 	if err != nil {
 		return false, err
 	}
 	if info.Size() < s.offset { // truncated in place (copytruncate)
-		s.offset = 0
+		if err := s.begin(); err != nil {
+			return false, err
+		}
 	}
 	batch, err := s.read()
 	if err != nil {
@@ -170,6 +182,8 @@ func (s *Shipper) post(ctx context.Context, body []byte) (time.Duration, error) 
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Token)
 	req.Header.Set("Content-Encoding", "gzip")
+	req.Header.Set("Nazar-Stream", s.stream)
+	req.Header.Set("Nazar-Offset", strconv.FormatInt(s.offset, 10))
 	res, err := s.Client.Do(req)
 	if err != nil {
 		return 0, err
@@ -186,21 +200,31 @@ func (s *Shipper) post(ctx context.Context, body []byte) (time.Duration, error) 
 	return min(time.Duration(secs)*time.Second, maxDelay), fmt.Errorf("server answered %s", res.Status)
 }
 
+// begin starts a new stream. It is saved before anything is sent, so that a crash during
+// the first batch does not make its repeat look like a different file.
+func (s *Shipper) begin() error {
+	b := make([]byte, 16)
+	rand.Read(b)
+	s.stream, s.offset = hex.EncodeToString(b), 0
+	return s.save()
+}
+
 // restore resumes only if the file still starts the way it did, since inode numbers are reused.
-func (s *Shipper) restore(f *os.File) int64 {
+func (s *Shipper) restore() bool {
 	b, err := os.ReadFile(s.StateFile)
 	var st state
-	if err != nil || json.Unmarshal(b, &st) != nil || st.Offset < 0 {
-		return 0
+	if err != nil || json.Unmarshal(b, &st) != nil || st.Offset < 0 || st.Stream == "" {
+		return false
 	}
-	if info, err := f.Stat(); err != nil || info.Size() < st.Offset || head(f, st.Offset) != st.Head {
-		return 0
+	if info, err := s.file.Stat(); err != nil || info.Size() < st.Offset || head(s.file, st.Offset) != st.Head {
+		return false
 	}
-	return st.Offset
+	s.stream, s.offset = st.Stream, st.Offset
+	return true
 }
 
 func (s *Shipper) save() error {
-	b, err := json.Marshal(state{s.offset, head(s.file, s.offset)})
+	b, err := json.Marshal(state{s.stream, s.offset, head(s.file, s.offset)})
 	if err != nil {
 		return err
 	}

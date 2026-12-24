@@ -62,10 +62,17 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 	if bytes.Count(data, []byte{'\n'}) > maxLines {
 		return fail(http.StatusRequestEntityTooLarge, "batch exceeds 50000 lines")
 	}
+	from, start, err := s.source(r, tok)
+	if err != nil {
+		return err
+	}
 	now := time.Now()
 	var evs []*event.Event
 	unparsed := 0
+	next := start
 	for line := range bytes.Lines(data) {
+		at := next
+		next += int64(len(line))
 		ev, err := parse.Line(format, string(line), now)
 		if errors.Is(err, parse.ErrEmpty) {
 			continue
@@ -79,8 +86,10 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 		}
 		ev.Fields["agent"] = agent // provenance is set by the server, never by the sender
 		evs = append(evs, ev)
+		from.Offsets = append(from.Offsets, at)
 	}
-	stored, err := s.pipe.Submit(evs)
+	from.End = next
+	stored, err := s.pipe.SubmitFrom(evs, from)
 	switch {
 	case errors.Is(err, pipeline.ErrFull):
 		w.Header().Set("Retry-After", "1")
@@ -101,6 +110,22 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 		return r.Context().Err()
 	}
 	return reply(w, http.StatusAccepted, map[string]int{"accepted": len(evs), "unparsed": unparsed})
+}
+
+var streamFormat = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// source reads the optional position headers. The stream is scoped to the token, so one
+// agent cannot make the server skip another agent's events.
+func (s *Server) source(r *http.Request, tok string) (pipeline.Source, int64, error) {
+	stream := r.Header.Get("Nazar-Stream")
+	if stream == "" {
+		return pipeline.Source{}, 0, nil
+	}
+	start, err := strconv.ParseInt(r.Header.Get("Nazar-Offset"), 10, 64)
+	if err != nil || start < 0 || start > 1<<60 || !streamFormat.MatchString(stream) {
+		return pipeline.Source{}, 0, fail(http.StatusBadRequest, "invalid stream position")
+	}
+	return pipeline.Source{Stream: auth.HashToken(tok + "|" + stream)}, start, nil
 }
 
 func rawEvent(line []byte, format string, err error, now time.Time) *event.Event {
