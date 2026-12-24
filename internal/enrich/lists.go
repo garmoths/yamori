@@ -96,7 +96,7 @@ func words(s string, f func(string)) {
 			}
 		}
 		if start >= 0 {
-			if w := strings.Trim(s[start:i], ".-"); len(w) >= 4 && len(w) <= 253 {
+			if w := strings.Trim(s[start:i], ".-"); len(w) >= 3 && len(w) <= 253 {
 				f(w)
 			}
 			start = -1
@@ -149,7 +149,7 @@ func (l *Lists) address(ip netip.Addr) (indicator, list string) {
 }
 
 var (
-	domain = regexp.MustCompile(`^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+(?:xn--[a-z0-9-]{1,59}|[a-z]{2,63})$`)
+	domain = regexp.MustCompile(`^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+(?:xn--[a-z0-9-]{0,58}[a-z0-9]|[a-z]{2,63})$`)
 	hash   = regexp.MustCompile(`^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$`)
 	refang = strings.NewReplacer("[.]", ".", "(.)", ".", "[:]", ":", "hxxp", "http", "hXXp", "http")
 )

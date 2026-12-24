@@ -1,0 +1,2 @@
+go test fuzz v1
+string("\"a200\",\"::\xb0fff:1:\x00\x01\x00\x00.100.7:80\"\n[2001:\x82b89:]:1 x.xn--xn--")

@@ -10,21 +10,24 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
+// fakeServer skips repeats by their position, as the real server does.
 type fakeServer struct {
 	*httptest.Server
 	mu     sync.Mutex
 	got    strings.Builder
 	status []int // answers to give before accepting
+	at     map[string]int
 }
 
 func newServer(t *testing.T, status ...int) *fakeServer {
-	f := &fakeServer{status: status}
+	f := &fakeServer{status: status, at: map[string]int{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -38,7 +41,15 @@ func newServer(t *testing.T, status ...int) *fakeServer {
 			t.Error(err)
 			return
 		}
-		io.Copy(&f.got, gz)
+		b, err := io.ReadAll(gz)
+		stream := r.Header.Get("Nazar-Stream")
+		start, _ := strconv.Atoi(r.Header.Get("Nazar-Offset"))
+		if known := f.at[stream]; err != nil || start > known {
+			t.Errorf("batch starts at %d, but only %d bytes are known: %v", start, known, err)
+		} else {
+			f.got.Write(b[min(len(b), known-start):])
+			f.at[stream] = max(known, start+len(b))
+		}
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	t.Cleanup(f.Close)
@@ -48,7 +59,7 @@ func newServer(t *testing.T, status ...int) *fakeServer {
 func (f *fakeServer) wait(t *testing.T, want string) {
 	t.Helper()
 	got := ""
-	for range 300 {
+	for range 1500 { // the race detector is slow on a busy machine
 		f.mu.Lock()
 		got = f.got.String()
 		f.mu.Unlock()
@@ -88,6 +99,7 @@ func write(t *testing.T, path, s string) {
 }
 
 func TestFollowResumeAndRotate(t *testing.T) {
+	t.Parallel()
 	f := newServer(t)
 	p := filepath.Join(t.TempDir(), "auth.log")
 	write(t, p, "one\ntwo\npart")
@@ -111,6 +123,7 @@ func TestFollowResumeAndRotate(t *testing.T) {
 }
 
 func TestTruncateInPlace(t *testing.T) {
+	t.Parallel()
 	f := newServer(t)
 	p := filepath.Join(t.TempDir(), "x.log")
 	write(t, p, "a long first line\n")
@@ -125,6 +138,7 @@ func TestTruncateInPlace(t *testing.T) {
 }
 
 func TestRetriesUntilAccepted(t *testing.T) {
+	t.Parallel()
 	f := newServer(t, 500, 429, 503)
 	p := filepath.Join(t.TempDir(), "x.log")
 	var want strings.Builder
@@ -137,6 +151,7 @@ func TestRetriesUntilAccepted(t *testing.T) {
 }
 
 func TestStopsOnBadToken(t *testing.T) {
+	t.Parallel()
 	f := newServer(t, 401)
 	p := filepath.Join(t.TempDir(), "x.log")
 	write(t, p, "a\n")

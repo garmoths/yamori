@@ -51,6 +51,7 @@ func startJournal(t *testing.T, url string, file, then string) (stop func()) {
 }
 
 func TestJournalResumesAfterCursor(t *testing.T) {
+	t.Parallel()
 	f := newServer(t, 503)
 	p := filepath.Join(t.TempDir(), "journal")
 	write(t, p, entries(1, 12_000)) // several batches
@@ -64,6 +65,7 @@ func TestJournalResumesAfterCursor(t *testing.T) {
 }
 
 func TestJournalRestartsJournalctl(t *testing.T) {
+	t.Parallel()
 	f := newServer(t)
 	p := filepath.Join(t.TempDir(), "journal")
 	write(t, p, entries(1, 3))
@@ -77,6 +79,7 @@ func TestJournalRestartsJournalctl(t *testing.T) {
 // If the agent dies between the server's answer and saving its position, it must send the
 // same bytes at the same offset of the same stream. Only then can the server skip them.
 func TestJournalRepeatsLookTheSame(t *testing.T) {
+	t.Parallel()
 	type request struct {
 		stream string
 		offset int
@@ -123,6 +126,7 @@ func TestJournalRepeatsLookTheSame(t *testing.T) {
 }
 
 func TestJournalNeedsJournalctl(t *testing.T) {
+	t.Parallel()
 	j := &Journal{Shipper: Shipper{StateFile: filepath.Join(t.TempDir(), "s")}}
 	j.Command = func(ctx context.Context, _ ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, "no-such-journalctl")

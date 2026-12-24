@@ -1,0 +1,2 @@
+go test fuzz v1
+string("198\x1451.100.7\nhxx\nhxp:%/bad[.]exam2le/\np001:db;::9\n203.0.qj`\xc6Q113.0/24")

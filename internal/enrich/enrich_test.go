@@ -113,3 +113,21 @@ func BenchmarkMatch(b *testing.B) {
 		l.Match(ev)
 	}
 }
+
+// Whatever a feed contains, reading it must not fail, and every entry that is kept must be
+// found again in a log line.
+func FuzzLists(f *testing.F) {
+	f.Add("198.51.100.7\nhxxp://bad[.]example/x\n2001:db8::1\n203.0.113.0/24")
+	f.Add("\"a\",\"::ffff:198.51.100.7:80\"\n[2001:db8::]:1 x.xn--p1ai")
+	f.Fuzz(func(t *testing.T, text string) {
+		items, _ := Parse(text)
+		l := NewLists(map[string][]string{"x": items})
+		for _, it := range items {
+			word, _, _ := strings.Cut(it, "/")
+			if _, _, ok := l.Match(&event.Event{Message: "to " + word + " now"}); !ok {
+				t.Fatalf("%q is listed but not found", it)
+			}
+		}
+		l.Match(&event.Event{Message: text})
+	})
+}
