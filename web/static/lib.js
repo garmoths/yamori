@@ -41,7 +41,9 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && path !== '/login') dispatchEvent(new Event('signed-out'));
-    throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
+    const err = new ApiError(res.status, t(data.error || `Request failed (${res.status})`));
+    err.mfa = data.mfa === true;
+    throw err;
   }
   return data;
 }

@@ -40,8 +40,10 @@
 | Rule files that explode at compile time | Repeated modifiers rejected, nesting limited. The first was found while investigating a fuzzing run |
 | Decompression bombs and huge batches | Limits on compressed size, decompressed size and line count, all applied before parsing |
 | Password guessing | Limits per address and per account and address, Argon2id, same answer and similar timing for unknown accounts |
+| Stolen password | Two-step login (TOTP, checked against the RFC 6238 vectors). A code works once, also when two logins arrive together. Five wrong codes per account in five minutes |
+| Stolen session | Changing the password or two-step login asks for the password again and ends all other sessions |
 | CSRF | `SameSite=Strict` cookies and Go's cross-origin check |
-| Stolen database | Session and ingest tokens are stored as hashes |
+| Stolen database | Session and ingest tokens are stored as hashes. Authenticator secrets are encrypted with a key kept outside the database and bound to their user |
 | Compromised agent | A token can only write. Events carry the name of the token that sent them and cannot claim to come from Nazar |
 | Edited audit log | HMAC chain. `nazar audit verify` reports the first broken entry |
 | Credentials sent in clear text | Server and agent refuse to use the network without TLS |
@@ -59,4 +61,5 @@
 - `nazar ship` follows files. With `journalctl` writing to a file, entries logged while it is stopped are missing.
 - The incident list reads the newest 5,000 alerts of the chosen period.
 - The journald, auditd and CloudTrail parsers were tested with samples written from their documentation, not with logs from production systems.
+- Two-step login is optional. There is no setting that forces it, and TOTP does not stop a phishing page that relays the code at once. Passkeys would.
 - One server only. There is no clustering.

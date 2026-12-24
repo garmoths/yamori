@@ -24,7 +24,7 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 - **Notifies** Slack, Mattermost or Discord, with one message per burst. Known false alarms can be muted, always with a reason and an end date.
 - **Notices silence**: an alert is raised when a server stops sending logs, or when a program forges sshd or sudo entries in the journal.
 - **Survives crashes**: the server confirms a batch only after storing it, and recognizes repeats from its agent.
-- **Protects itself**: three roles, Argon2id, a tamper-evident audit log, and alerts on attacks against its own login page.
+- **Protects itself**: three roles, Argon2id, two-step login, a tamper-evident audit log, and alerts on attacks against its own login page.
 - **Speaks** English and Turkish.
 
 ## How it works
@@ -88,6 +88,10 @@ jq -c '.Records[]' cloudtrail-file.json >> /var/spool/nazar/cloudtrail.json
 ```
 
 Ship these with `-format journald` and `-format cloudtrail`. Use one token per server and give it the server's name: the name identifies the machine when a log line does not, and the alert about a silent server is tied to it.
+
+Turn on two-step login on your account page (click your name). If someone loses the phone, an admin can reset it on the Admin page, or run `nazar user reset-mfa -name <user>` on the server.
+
+Back up `audit.key` and `secret.key` together with the database, but store them separately from it.
 
 To get messages, put the webhook address in a file that only Nazar can read and start the server with `-webhook-file <file>`.
 

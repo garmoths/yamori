@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { report } from './report.js';
-import { h, fill, api, ago, stamp, clock, hhmm, count, cap, severity, entity, quote, toast, LEVELS } from './lib.js';
+import { h, svg, fill, api, ago, stamp, clock, hhmm, count, cap, severity, entity, quote, toast, LEVELS } from './lib.js';
 import { activity, bars } from './charts.js';
 
 const TECHNIQUES = {
@@ -243,13 +243,13 @@ export function admin({ user }) {
     const role = (v) => h('select', { class: 'field' }, ['viewer', 'analyst', 'admin'].map((r) => h('option', { value: r, selected: r === v }, t(r === 'admin' ? 'Administrator' : cap(r)))));
     const name = h('input', { class: 'field', required: true, autocomplete: 'off' }), pw = h('input', { class: 'field', type: 'password', required: true, minlength: 12, autocomplete: 'new-password' }), newRole = role('viewer');
     const put = (u, body) => guard(async () => { try { await api(`/users/${u.id}`, { method: 'PUT', body: { role: u.role, disabled: u.disabled, password: '', ...body } }); } finally { await loadUsers(); } loadAudit(); })();
-    fill(users, h('header', {}, h('h2', {}, t('Users'))), table(['Name', 'Role', 'Access'], us.map((u) => {
+    fill(users, h('header', {}, h('h2', {}, t('Users'))), table(['Name', 'Role', 'Two-step login', 'Access'], us.map((u) => {
       const sel = role(u.role);
       sel.disabled = u.name === user.name;
       sel.setAttribute('aria-label', `Role of ${u.name}`);
       sel.addEventListener('change', () => put(u, { role: sel.value }));
-      return h('tr', {}, h('td', {}, u.name), h('td', {}, sel), h('td', {}, u.name === user.name ? h('span', { class: 'dim' }, t('You')) : h('button', { class: 'link', onclick: () => put(u, { disabled: !u.disabled }) }, t(u.disabled ? t('Enable') : t('Disable')))));
-    })), h('form', { class: 'pad formrow', onsubmit: guard(async () => { await api('/users', { method: 'POST', body: { name: name.value, password: pw.value, role: newRole.value } }); toast('User added', name.value); await loadUsers(); loadAudit(); }) },
+      return h('tr', {}, h('td', {}, u.name), h('td', {}, sel), h('td', { class: 'dim' }, t(u.mfa ? 'On' : 'Off'), u.mfa && u.name !== user.name && [' ', h('button', { class: 'link', onclick: guard(async () => { if (confirm(`${t('Turn off two-step login for')} ${u.name}?`)) { await api(`/users/${u.id}/mfa`, { method: 'DELETE' }); await loadUsers(); loadAudit(); } }) }, t('Reset'))]), h('td', {}, u.name === user.name ? h('span', { class: 'dim' }, t('You')) : h('button', { class: 'link', onclick: () => put(u, { disabled: !u.disabled }) }, t(u.disabled ? 'Enable' : 'Disable'))));
+    })), h('form', { class: 'pad formrow', onsubmit: guard(async () => { await api('/users', { method: 'POST', body: { name: name.value, password: pw.value, role: newRole.value } }); toast(t('User added'), name.value); await loadUsers(); loadAudit(); }) },
       h('label', { class: 'stack' }, t('Name'), name), h('label', { class: 'stack' }, t('Password, 12 or more characters'), pw), h('label', { class: 'stack' }, t('Role'), newRole), h('button', { class: 'btn' }, t('Add user'))));
   };
   const loadAudit = async () => {
@@ -310,4 +310,50 @@ export function incidents({ params, path, go }) {
   };
   load();
   return { el: [h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Incidents')), h('p', { class: 'dim' }, t('Related alerts, joined into one story per attacker.'))), ranges(range, (r) => go(`#/incidents?range=${r}`))), box], onAlert: load };
+}
+
+export function account({ user }) {
+  const mfa = h('section', { class: 'panel section' }), pass = h('section', { class: 'panel section' });
+  const secretField = (props) => h('input', { class: 'field', type: 'password', required: true, ...props });
+  const codeField = () => h('input', { class: 'field mono', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: 6 });
+  const label = (text, el) => h('label', { class: 'stack' }, t(text), el);
+  const form = (fields, button, action) => h('form', { class: 'pad formrow', onsubmit: async (e) => {
+    e.preventDefault();
+    try { await action(); } catch (x) { toast(t('Not saved'), x.message); }
+  } }, fields, h('button', { class: 'btn primary' }, t(button)));
+
+  const qr = (rows) => {
+    let d = '';
+    rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '1') d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+    const n = rows.length + 8; // scanners need four empty modules on each side
+    return svg('svg', { class: 'qr', viewBox: `0 0 ${n} ${n}`, role: 'img', 'aria-label': t('QR code for your authenticator app') }, svg('rect', { width: n, height: n, fill: '#fff' }), svg('path', { d, fill: '#000' }));
+  };
+  const setup = async () => {
+    try {
+      const p = await api('/me/mfa/new', { method: 'POST' });
+      const pw = secretField({ autocomplete: 'current-password' }), code = codeField();
+      fill(mfa, h('header', {}, h('h2', {}, t('Two-step login'))), h('div', { class: 'pad setup' }, qr(p.qr), h('div', {},
+        h('p', {}, t('Scan this with an authenticator app, then enter the code it shows.')), h('p', { class: 'dim' }, t('Or type this key into the app:')), h('code', { class: 'mono raw' }, p.secret.match(/.{4}/g).join(' ')))),
+      form([label('Password', pw), label('Code', code)], 'Turn on', async () => {
+        await api('/me/mfa', { method: 'POST', body: { password: pw.value, secret: p.secret, code: code.value } });
+        user.mfa = true; show(); toast(t('Two-step login is on'), t('Your other sessions were signed out.'));
+      }));
+    } catch (e) { toast(t('Not saved'), e.message); }
+  };
+  const show = () => {
+    const pw = secretField({ autocomplete: 'current-password' }), code = codeField();
+    fill(mfa, h('header', {}, h('h2', {}, t('Two-step login')), h('span', { class: 'dim' }, t(user.mfa ? 'On' : 'Off'))),
+      h('p', { class: 'pad dim' }, t('A stolen password alone is then not enough to sign in. If you lose your phone, an admin can reset it.')),
+      user.mfa ? form([label('Password', pw), label('Code', code)], 'Turn off', async () => {
+        await api('/me/mfa', { method: 'DELETE', body: { password: pw.value, code: code.value } });
+        user.mfa = false; show(); toast(t('Two-step login is off'), user.name);
+      }) : h('div', { class: 'pad' }, h('button', { class: 'btn primary', onclick: setup }, t('Set up'))));
+  };
+  const old = secretField({ autocomplete: 'current-password' }), next = secretField({ autocomplete: 'new-password', minlength: 12 });
+  fill(pass, h('header', {}, h('h2', {}, t('Password'))), form([label('Current password', old), label('New password, 12 or more characters', next)], 'Change password', async () => {
+    await api('/me/password', { method: 'POST', body: { password: old.value, new: next.value } });
+    old.value = next.value = ''; toast(t('Password changed'), t('Your other sessions were signed out.'));
+  }));
+  show();
+  return { el: [h('div', { class: 'head' }, h('div', {}, h('h1', {}, t('Account')), h('p', { class: 'dim' }, `${user.name}, ${t(user.role === 'admin' ? 'Administrator' : cap(user.role))}`))), mfa, pass] };
 }

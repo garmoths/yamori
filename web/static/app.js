@@ -3,7 +3,7 @@ import { t, lang, switchLanguage } from './i18n.js';
 import * as views from './views.js';
 
 const root = document.getElementById('app');
-const PAGES = [['overview', 'Overview'], ['incidents', 'Incidents'], ['alerts', 'Alerts'], ['search', 'Search'], ['rules', 'Rules'], ['admin', 'Admin']];
+const PAGES = [['overview', 'Overview'], ['incidents', 'Incidents'], ['alerts', 'Alerts'], ['search', 'Search'], ['rules', 'Rules'], ['admin', 'Admin'], ['account', 'Account']];
 let user, view, stream, shell;
 
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
@@ -17,25 +17,32 @@ function login() {
   const name = h('input', { class: 'field', autocomplete: 'username', required: true, autofocus: true });
   const pw = h('input', { class: 'field', type: 'password', autocomplete: 'current-password', required: true });
   const msg = h('div', { role: 'alert' }), btn = h('button', { class: 'btn primary' }, t('Sign in'));
+  const code = h('input', { class: 'field mono', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: 6 });
+  const second = h('label', { class: 'stack', hidden: true }, t('Code from your authenticator app'), code);
   root.replaceChildren(h('div', { class: 'login' }, h('form', { onsubmit: async (e) => {
     e.preventDefault();
     btn.disabled = true;
-    try { user = await api('/login', { method: 'POST', body: { name: name.value, password: pw.value } }); start(); }
-    catch (x) { msg.replaceChildren(h('p', { class: 'error' }, x.message)); pw.value = ''; pw.focus(); }
+    try { user = await api('/login', { method: 'POST', body: { name: name.value, password: pw.value, code: code.value } }); start(); }
+    catch (x) {
+      const asked = x.mfa && second.hidden; // the first request for a code is not an error
+      msg.replaceChildren(asked ? '' : h('p', { class: 'error' }, x.message));
+      second.hidden = !x.mfa; code.required = Boolean(x.mfa); code.value = '';
+      if (x.mfa) code.focus(); else { pw.value = ''; pw.focus(); }
+    }
     btn.disabled = false;
-  } }, brand(), h('label', { class: 'stack' }, t('Name'), name), h('label', { class: 'stack' }, t('Password'), pw), msg, btn)));
+  } }, brand(), h('label', { class: 'stack' }, t('Name'), name), h('label', { class: 'stack' }, t('Password'), pw), second, msg, btn)));
   name.focus();
 }
 
 function start() {
-  const pages = PAGES.filter(([p]) => p !== 'admin' || user.role === 'admin');
+  const pages = PAGES.filter(([p]) => p !== 'account' && (p !== 'admin' || user.role === 'admin'));
   const badge = h('span', { class: 'num', 'aria-label': 'open alerts' }), conn = h('span', { class: 'conn off' }, t('Connecting'));
   const nav = h('nav', { class: 'nav' }, pages.map(([p, label]) => h('a', { href: `#/${p}`, 'data-page': p }, t(label), p === 'alerts' && badge)));
   const main = h('main');
   shell = { nav, main, badge, conn };
   root.replaceChildren(h('div', { class: 'shell' }, h('aside', { class: 'side' }, brand(),
     h('button', { class: 'btn find', onclick: menu }, t('Go to'), h('kbd', {}, '⌘K')), nav,
-    h('div', { class: 'foot' }, conn, h('div', { class: 'row' }, h('span', {}, user.name), h('button', { class: 'link', onclick: async () => { await api('/logout', { method: 'POST' }).catch(() => {}); login(); } }, t('Sign out'))),
+    h('div', { class: 'foot' }, conn, h('div', { class: 'row' }, h('a', { href: '#/account' }, user.name), h('button', { class: 'link', onclick: async () => { await api('/logout', { method: 'POST' }).catch(() => {}); login(); } }, t('Sign out'))),
       h('button', { class: 'link', onclick: () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, t('Switch theme')),
       h('button', { class: 'link', lang: lang === 'tr' ? 'en' : 'tr', onclick: switchLanguage }, lang === 'tr' ? 'English' : 'Türkçe'))), main));
   connect(); refreshBadge(); render();
