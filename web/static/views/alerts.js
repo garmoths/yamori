@@ -1,0 +1,107 @@
+import { t } from '../i18n.js';
+import { h, fill, api, ago, stamp, clock, span, severity, cap, count, toast, active, who, quote, searchLink, assetLink, hostOf, techniquesOf, techniqueName, LEVELS, STATUSES } from '../lib.js';
+import { problem, loading, empty, page, button, iconButton, icon, history, statusPick, assignPick, assignees, avatar, tabs, pick, field, dialog, statusTag } from '../ui.js';
+
+const HOTKEYS = { i: 'investigating', r: 'resolved', f: 'false_positive' };
+
+export function alerts({ params, path, go, user, changed }) {
+  const id = path[1], may = user.role !== 'viewer';
+  const f = { status: params.get('status') ?? 'active', level: params.get('level') || '', assignee: params.get('assignee') || '', rule: params.get('rule') || '', q: params.get('q') || '' };
+  const query = (over = {}) => { const all = { ...f, ...over }, p = new URLSearchParams(); for (const [k, v] of Object.entries(all)) if (v || k === 'status') p.set(k, v); return p; };
+  const open = (alert, over) => go(`#/alerts${alert ? `/${alert}` : ''}?${query(over)}`);
+  const list = h('div', { class: 'list', role: 'list' }, loading()), detail = h('div', { class: 'panel detail' }), bulk = h('div', { class: 'bulk', hidden: true });
+  const chosen = new Set(), seen = new Set();
+  let all = [], people = [], first = true;
+
+  const update = async (ids, body, said) => {
+    try { await api('/alerts', { method: 'PATCH', body: { ids, ...body } }); toast(said, ids.length > 1 ? `${count(ids.length)} ${t('alerts')}` : ''); chosen.clear(); changed(); } catch (e) { toast(t('Not saved'), e.message); }
+    await Promise.all([load(), show()]);
+  };
+  const drawBulk = () => {
+    bulk.hidden = !chosen.size;
+    if (chosen.size) fill(bulk, h('strong', { class: 'num' }, `${count(chosen.size)} ${t('selected')}`),
+      pick(t('Status'), '', [['', t('Status')], ...STATUSES.map((s) => [s, t(cap(s))])], (v) => v && update([...chosen], { status: v }, t('Status changed'))),
+      pick(t('Assigned to'), '', [['', t('Assign')], ...people.map((n) => [n, n])], (v) => v && update([...chosen], { assignee: v }, t('Assigned'))),
+      iconButton('close', t('Clear selection'), () => { chosen.clear(); draw(); }));
+  };
+  const toggle = (a) => { chosen.has(a) ? chosen.delete(a) : chosen.add(a); draw(); };
+  const draw = () => {
+    fill(list, all.map((a) => {
+      const row = h('div', { class: `alert${a.id === id ? ' on' : ''}${!first && !seen.has(a.id) ? ' fresh' : ''}${active(a) ? '' : ' done'}`, role: 'listitem' },
+        may && h('input', { type: 'checkbox', checked: chosen.has(a.id), 'aria-label': `${t('Select alert')}: ${t(a.title)}`, onchange: () => toggle(a.id) }),
+        h('a', { href: `#/alerts/${a.id}?${query()}`, 'aria-current': a.id === id ? 'true' : null }, severity(a.level, false), h('span', { class: 'grow' }, h('strong', {}, t(a.title)), h('small', { class: 'mono' }, who(a))),
+          h('span', { class: 'end' }, h('time', { class: 'dim num', title: stamp(a.last_seen) }, ago(a.last_seen)), h('span', { class: 'row' }, a.count > 1 && h('small', { class: 'num dim' }, `×${count(a.count)}`), a.status !== 'open' && h('i', { class: `dot dot-${a.status}`, title: t(cap(a.status)) }), a.assignee && avatar(a.assignee)))));
+      return row;
+    }));
+    if (!all.length) fill(list, empty(t('No alerts match.'), f.status === 'active' ? t('Everything has been handled.') : '', (f.level || f.assignee || f.rule || f.q) && button(t('Clear filters'), { onclick: () => open('', { level: '', assignee: '', rule: '', q: '' }) })));
+    drawBulk();
+  };
+  const load = async () => {
+    try {
+      const r = await api(`/alerts?${query()}`);
+      all = r.alerts;
+      for (const x of chosen) if (!all.some((a) => a.id === x)) chosen.delete(x);
+      draw();
+      for (const a of all) seen.add(a.id);
+      first = false;
+      if (r.truncated) list.append(h('p', { class: 'dim pad' }, t('Only the newest alerts are shown. Narrow the filters to see others.')));
+    } catch (e) { fill(list, problem(e)); }
+  };
+
+  const comment = h('textarea', { class: 'field', rows: 2, maxlength: 4000, placeholder: t('What did you find?'), 'aria-label': t('Comment') });
+  const show = async () => {
+    if (!id) { fill(detail, empty(t('Select an alert to see its evidence.'), t('Press ? to see the keyboard shortcuts.'))); return; }
+    try {
+      const { alert: a, events, history: notes } = await api(`/alerts/${encodeURIComponent(id)}`);
+      const around = (at, d) => new Date(+new Date(at) + d).toISOString();
+      const pivot = Object.entries(a.entity || {}).map(([k, v]) => `${k}:${quote(v)}`).join(' ');
+      const e = a.entity || {}, host = hostOf(a), techniques = techniquesOf(a.tags);
+      fill(detail, h('header', {}, h('div', { class: 'title' }, severity(a.level), h('span', { class: 'group' }, h('a', { class: 'btn', href: `#/incidents/${a.id}` }, icon('incidents'), t('Whole incident')), iconButton('close', t('Close'), () => open('')))), h('h1', {}, t(a.title)),
+        may ? h('div', { class: 'group' }, statusPick(a.status, (v) => update([a.id], { status: v }, t('Status changed'))), assignPick(people, a.assignee, user.name, (v) => update([a.id], { assignee: v }, t('Assigned'))), button(t('Mute'), { class: 'quiet', onclick: () => mute(a, load) })) : statusTag(a.status)),
+      h('dl', { class: 'facts pad' },
+        e.src_ip && [h('dt', {}, t('Source')), h('dd', {}, h('a', { class: 'mono', href: assetLink('address', e.src_ip) }, e.src_ip))],
+        e.user && [h('dt', {}, t('Account')), h('dd', {}, h('a', { class: 'mono', href: host ? assetLink('account', `${e.user}@${host}`) : searchLink(`user:${quote(e.user)}`) }, e.user))],
+        host && [h('dt', {}, t('Machine')), h('dd', {}, h('a', { class: 'mono', href: assetLink('host', host) }, host))],
+        Object.entries(e).filter(([k]) => !['src_ip', 'user', 'host'].includes(k)).map(([k, v]) => [h('dt', { class: 'mono' }, k), h('dd', { class: 'mono' }, v)]),
+        h('dt', {}, t('Seen')), h('dd', { class: 'num' }, stamp(a.first_seen), a.first_seen !== a.last_seen && ` – ${clock(a.last_seen)} (${span(new Date(a.last_seen) - new Date(a.first_seen))})`),
+        h('dt', {}, t('Events')), h('dd', { class: 'num' }, count(a.count)),
+        techniques.length > 0 && [h('dt', {}, t('Technique')), h('dd', {}, techniques.map((x) => h('div', {}, `${x} ${techniqueName(x)}`)))],
+        h('dt', {}, t('Rule')), h('dd', {}, h('a', { class: 'link', href: `#/rules/${a.rule_id}` }, t('View definition')))),
+      h('section', {}, h('h2', {}, t('Evidence')), events.length ? h('ul', { class: 'evidence mono' }, events.map((x) => h('li', {}, h('time', { class: 'dim', title: stamp(x.time) }, clock(x.time)), h('span', { class: 'raw' }, x.message)))) : h('p', { class: 'dim' }, t('The events have passed the retention period.')),
+        a.count > events.length && events.length > 0 && h('p', { class: 'dim' }, `${t('The first')} ${count(events.length)} / ${count(a.count)}`),
+        pivot && h('a', { class: 'link', href: searchLink(pivot, { from: around(a.first_seen, -900e3), to: around(a.last_seen, 900e3) }) }, t('Search 15 minutes before and after'))),
+      h('section', {}, h('h2', {}, t('Activity')), history(notes, ago, stamp), may && h('form', { class: 'say', onsubmit: (x) => { x.preventDefault(); const text = comment.value.trim(); if (text) { comment.value = ''; update([a.id], { comment: text }, t('Comment added')); } } }, comment, h('button', { class: 'btn' }, t('Comment')))));
+    } catch (e) { fill(detail, h('div', { class: 'pad' }, problem(e))); }
+  };
+
+  const onKey = (e) => {
+    const at = all.findIndex((a) => a.id === id), targets = chosen.size ? [...chosen] : id ? [id] : [];
+    if (e.key === 'j' || e.key === 'k') { const next = all[at < 0 ? 0 : at + (e.key === 'j' ? 1 : -1)]; if (next) open(next.id); }
+    else if (e.key === 'Escape' && (id || chosen.size)) { if (chosen.size) { chosen.clear(); draw(); } else open(''); }
+    else if (!may) return;
+    else if (e.key === 'x' && id) toggle(id);
+    else if (e.key === 'a' && targets.length) update(targets, { assignee: user.name }, t('Assigned'));
+    else if (HOTKEYS[e.key] && targets.length) update(targets, { status: HOTKEYS[e.key] }, t('Status changed'));
+  };
+
+  const find = h('input', { type: 'search', class: 'field', placeholder: t('Filter by title, address or name'), 'aria-label': t('Filter by title, address or name'), value: f.q, maxlength: 200 });
+  load();
+  assignees(api).then((p) => { people = p; show(); });
+  return { el: [page(t('Alerts'), null, tabs([['active', t('Active')], ['resolved', t('Resolved')], ['false_positive', t('False positive')], ['', t('All')]], f.status, (v) => open(id, { status: v }), t('Status'))),
+    h('div', { class: 'filters' }, h('form', { onsubmit: (e) => { e.preventDefault(); open(id, { q: find.value.trim() }); } }, find),
+      h('div', { class: 'chips', role: 'group', 'aria-label': t('Severity') }, LEVELS.slice(1).reverse().map((l) => h('button', { type: 'button', 'aria-pressed': String(f.level === l), onclick: () => open(id, { level: f.level === l ? '' : l }) }, severity(l)))),
+      h('div', { class: 'chips', role: 'group', 'aria-label': t('Assigned to') }, [[user.name, t('Mine')], ['none', t('Not assigned')]].map(([v, label]) => h('button', { type: 'button', 'aria-pressed': String(f.assignee === v), onclick: () => open(id, { assignee: f.assignee === v ? '' : v }) }, label))),
+      f.rule && h('div', { class: 'chips' }, h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => open(id, { rule: '' }) }, t('One rule only'), icon('close')))),
+    h('div', { class: `split${id ? ' picked' : ''}` }, h('div', { class: 'panel' }, bulk, list), detail)], onAlert: load, onKey };
+}
+
+function mute(a, done) {
+  const scope = h('select', { class: 'field' }, Object.entries(a.entity || {}).map(([k, v]) => h('option', { value: k }, `${k} = ${v}`)), h('option', { value: '' }, t('Every alert of this rule')));
+  const days = h('select', { class: 'field' }, [1, 7, 30, 90].map((d) => h('option', { value: d, selected: d === 7 }, `${d} ${t(d === 1 ? 'day' : 'days')}`)));
+  const reason = h('input', { class: 'field', required: true, maxlength: 500 }), msg = h('div');
+  const box = dialog(t('Mute similar alerts'), h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    try { await api('/mutes', { method: 'POST', body: { alert: a.id, field: scope.value, reason: reason.value, days: Number(days.value) } }); box.close(); toast(t('Muted'), t(a.title)); done(); }
+    catch (x) { fill(msg, problem(x)); }
+  } }, h('p', { class: 'dim' }, t('Events are still stored and correlations still see them.')), field(t('Applies to'), scope), field(t('Duration'), days), field(t('Why is this harmless?'), reason), msg, h('div', { class: 'actions' }, h('button', { class: 'btn primary' }, t('Mute')))));
+}

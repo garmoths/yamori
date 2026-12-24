@@ -31,7 +31,7 @@ import (
 type options struct {
 	addr, data, rules, cert, key, proxies string
 	webhookFile, webhookLevel             string
-	metrics                               string
+	metrics, webDir                       string
 	retention, alertRetention             time.Duration
 	queue                                 int
 	secure                                bool
@@ -61,7 +61,7 @@ func serve(args []string) error {
 }
 
 func listen(o options) error {
-	cfg := api.Config{SecureCookies: o.secure || o.cert != ""}
+	cfg := api.Config{SecureCookies: o.secure || o.cert != "", WebDir: o.webDir}
 	for _, p := range strings.FieldsFunc(o.proxies, func(r rune) bool { return r == ',' || r == ' ' }) {
 		pre, err := netip.ParsePrefix(p)
 		if err != nil {
@@ -201,6 +201,7 @@ func retain(ctx context.Context, st *store.Store, keep, keepAlerts time.Duration
 func demo(args []string) error {
 	f := flag.NewFlagSet("demo", flag.ContinueOnError)
 	addr := f.String("addr", "127.0.0.1:8787", "listen address")
+	webDir := f.String("web", "", "serve the interface from this directory instead of the built-in copy (for development)")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -226,7 +227,7 @@ func demo(args []string) error {
 	if err != nil {
 		return err
 	}
-	return listen(options{addr: *addr, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
+	return listen(options{addr: *addr, webDir: *webDir, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
 }
 
 func traffic(ctx context.Context, p *pipeline.Pipeline) {

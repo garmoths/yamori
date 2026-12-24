@@ -1,0 +1,40 @@
+// Run with: node --test web/i18n_test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+
+globalThis.localStorage = { getItem: () => 'tr', setItem() {} };
+globalThis.document = { documentElement: {} };
+const { translated, keys } = await import('./static/i18n.js');
+
+const dir = new URL('./static/', import.meta.url);
+const files = [...readdirSync(dir), ...readdirSync(new URL('views/', dir)).map((f) => `views/${f}`)].filter((f) => f.endsWith('.js') && f !== 'i18n.js');
+const source = files.map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+
+test('every fixed text has a Turkish translation', () => {
+  const used = [...source.matchAll(/\bt\('((?:[^'\\]|\\.)*)'\)/g)].map((m) => m[1]);
+  const choices = [...source.matchAll(/\bt\([^()']*(?:'[^']*'[^()']*)?\? '([^']*)' : '([^']*)'\)/g)].flatMap((m) => [m[1], m[2]]);
+  assert.ok(used.length > 200);
+  assert.deepEqual([...new Set([...used, ...choices])].filter((k) => k && !translated(k)), []);
+});
+
+test('no translation is left over', () => {
+  const rules = ['cloud', 'linux', 'nazar', 'web', 'windows'].flatMap((d) => { const u = new URL(`../rules/${d}/`, import.meta.url); return readdirSync(u).map((f) => readFileSync(new URL(f, u), 'utf8')); }).join('\n');
+  const go = readdirSync(new URL('../internal/', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.go')).map((f) => readFileSync(new URL(`../internal/${f}`, import.meta.url), 'utf8')).join('\n');
+  const all = `${source}\n${rules}\n${go}`.replace(/\s+/g, ' ');
+  const left = keys.filter((k) => !all.includes(k) && !/^range /.test(k) && !all.includes(k.toLowerCase().replaceAll(' ', '_')));
+  assert.deepEqual(left, []);
+});
+
+test('modules import only what exists and what they use', () => {
+  const text = Object.fromEntries([...files, 'i18n.js'].map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]));
+  for (const [file, code] of Object.entries(text)) {
+    for (const [, names, from] of code.matchAll(/import \{([^}]*)\} from '([^']+)'/g)) {
+      const target = new URL(from, new URL(file, dir)).pathname.split('/static/')[1];
+      for (const name of names.split(',').map((n) => n.trim())) {
+        assert.match(text[target], new RegExp(`export (async )?(function|const|class) ${name}\\b`), `${file}: ${name} is not in ${target}`);
+        assert.ok(code.match(new RegExp(`\\b${name}\\b`, 'g')).length > 1, `${file}: ${name} is not used`);
+      }
+    }
+  }
+});

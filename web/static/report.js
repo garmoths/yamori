@@ -20,8 +20,10 @@ const ADVICE = {
   impact: ['Check that your backups exist and can be restored.', 'Yedeklerin durduğunu ve geri yüklenebildiğini kontrol et.'],
 };
 
+export const advice = (stages) => stages.filter((s) => ADVICE[s]).map((s) => ADVICE[s][lang === 'tr' ? 1 : 0]);
+
 // report builds a Markdown document. evidence maps alert IDs to their events.
-export function report(incident, evidence, stamp) {
+export function report(incident, evidence, stamp, history = []) {
   const tr = lang === 'tr', list = (xs) => (xs.length ? xs.map(code).join(', ') : '–');
   const lines = [
     `# ${tr ? 'Saldırı raporu' : 'Incident report'}`, '',
@@ -34,17 +36,18 @@ export function report(incident, evidence, stamp) {
     `| ${tr ? 'Hesaplar' : 'Accounts'} | ${list(incident.accounts)} |`,
     `| ${tr ? 'Sunucular' : 'Servers'} | ${list(incident.hosts)} |`, '',
   ];
-  const advice = incident.stages.filter((s) => ADVICE[s]);
-  if (advice.length) lines.push(`## ${tr ? 'Yapılacaklar' : 'What to do'}`, '', ...advice.map((s) => `- [ ] ${ADVICE[s][tr ? 1 : 0]}`), '');
+  const todo = advice(incident.stages);
+  if (todo.length) lines.push(`## ${tr ? 'Yapılacaklar' : 'What to do'}`, '', ...todo.map((s) => `- [ ] ${s}`), '');
   lines.push(`## ${tr ? 'Zaman çizelgesi' : 'Timeline'}`, '');
   for (const a of incident.alerts) {
     lines.push(`### ${stamp(a.first_seen)} ${t(a.title).replace(/[\r\n]/g, ' ')}`, '');
     const who = Object.entries(a.entity || {}).map(([k, v]) => `${k} ${code(v)}`).join(', ');
     if (who) lines.push(who, '');
-    if (a.note) lines.push(fence(a.note), '');
     const events = evidence.get(a.id) || [];
     lines.push(events.length ? fence(events.map((e) => `${stamp(e.time)}  ${e.message.replace(/[\r\n]+/g, ' ')}`).join('\n')) : tr ? 'Olaylar okunamadı veya saklama süresi doldu.' : 'The events could not be read or have passed the retention period.', '');
   }
+  const said = history.filter((e) => e.kind === 'comment');
+  if (said.length) lines.push(`## ${tr ? 'Notlar' : 'Notes'}`, '', ...said.flatMap((e) => [`${stamp(e.time)} ${code(e.actor)}`, '', fence(e.text), '']));
   lines.push(tr ? 'Bu rapor Nazar kurallarının bulduklarını gösterir. Kuralların görmediği adımlar olabilir.' : 'This report shows what the Nazar rules found. There may be steps they did not see.', '');
   return lines.join('\n');
 }

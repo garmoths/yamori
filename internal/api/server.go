@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ type Config struct {
 	SecureCookies  bool           // set when served over TLS, directly or through a proxy
 	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed
 	Forward        func([]detect.Alert)
+	WebDir         string // serves the interface from disk, for development
 	SetupCode      string // allows creating the first administrator
 }
 
@@ -59,6 +61,9 @@ func New(cfg Config, st *store.Store) *Server {
 	static, err := fs.Sub(web.Files, "static")
 	if err != nil {
 		panic(err)
+	}
+	if cfg.WebDir != "" {
+		static = os.DirFS(cfg.WebDir)
 	}
 	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })

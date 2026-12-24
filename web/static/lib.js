@@ -25,6 +25,7 @@ function apply(el, props) {
   for (const [k, v] of Object.entries(props)) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [name, x] of Object.entries(v)) el.style.setProperty(name, x); // the CSP forbids the attribute
     else if (k === 'value' || k === 'checked') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
@@ -40,7 +41,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && path !== '/login') dispatchEvent(new Event('signed-out'));
+    if (res.status === 401 && !['/login', '/setup'].includes(path)) dispatchEvent(new Event('signed-out'));
     const err = new ApiError(res.status, t(data.error || `Request failed (${res.status})`));
     err.mfa = data.mfa === true;
     throw err;
@@ -61,27 +62,55 @@ export function ago(when) {
   return `${Math.floor(s / 86400)}${t('d ago')}`;
 }
 
+export function span(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} ${t('sec')}`;
+  if (s < 3600) return `${Math.floor(s / 60)} ${t('min')}`;
+  if (s < 86400) return `${Math.floor(s / 3600)} ${t('h')} ${Math.floor(s % 3600 / 60)} ${t('min')}`;
+  return `${Math.floor(s / 86400)} ${t('d')} ${Math.floor(s % 86400 / 3600)} ${t('h')}`;
+}
+
 export const LEVELS = ['informational', 'low', 'medium', 'high', 'critical'];
+export const STATUSES = ['open', 'investigating', 'resolved', 'false_positive'];
 export const cap = (s) => s[0].toUpperCase() + s.slice(1).replaceAll('_', ' ');
+export const worst = (levels) => LEVELS[Math.max(0, ...levels.map((l) => LEVELS.indexOf(l)))];
+export const active = (a) => a.status === 'open' || a.status === 'investigating';
 
 export function severity(level, label = true) {
   const n = LEVELS.indexOf(level);
   const bars = [1, 2, 3, 4].map((i) => svg('rect', { x: (i - 1) * 4, y: 12 - i * 3, width: 3, height: i * 3, rx: .5, class: i <= Math.max(1, n) ? 'on' : null }));
-  return h('span', { class: `sev sev-${level}` }, svg('svg', { viewBox: '0 0 15 12', 'aria-hidden': 'true' }, bars),
+  return h('span', { class: `sev sev-${level}`, title: label ? null : t(cap(level)) }, svg('svg', { viewBox: '0 0 15 12', 'aria-hidden': 'true' }, bars),
     h('span', { class: label ? null : 'sr' }, t(cap(level))));
 }
 
-export const entity = (a) => Object.entries(a.entity || {}).filter(([k]) => k !== 'host' || !a.entity.src_ip).map(([, v]) => v).join('  ') || a.host || '';
+export const quote = (v) => `"${String(v).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+export const searchLink = (q, extra = {}) => `#/search?${new URLSearchParams({ q, ...extra })}`;
+export const assetLink = (kind, name) => `#/assets/${kind}?${new URLSearchParams({ name })}`;
+export const hostOf = (a) => a.entity?.host || a.host || '';
+export function who(a) {
+  const { src_ip: ip, user } = a.entity || {}, host = hostOf(a);
+  return [ip, [user, host].filter(Boolean).join('@')].filter(Boolean).join(' → ');
+}
 
-export function quote(v) { return `"${String(v).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`; }
+export const RANGES = { '1h': 1, '6h': 6, '24h': 24, '7d': 168, '30d': 720 };
+export const since = (range) => new Date(Date.now() - (RANGES[range] || 24) * 3600e3).toISOString();
+
+const TECHNIQUES = {
+  'T1003.001': 'LSASS memory', 'T1003.008': '/etc/shadow', T1027: 'Obfuscated files', 'T1059.001': 'PowerShell', 'T1059.004': 'Unix shell',
+  'T1070.001': 'Clear Windows logs', 'T1070.002': 'Clear Linux logs', T1078: 'Valid accounts', 'T1078.003': 'Local accounts', 'T1078.004': 'Cloud accounts', T1098: 'Account manipulation', 'T1098.003': 'Cloud roles', 'T1562.006': 'Block log sources', T1110: 'Brute force',
+  'T1110.001': 'Password guessing', 'T1110.003': 'Password spraying', 'T1136.001': 'Create local account', T1190: 'Exploit public app',
+  'T1204.002': 'Malicious file', T1490: 'Inhibit recovery', 'T1505.003': 'Web shell', 'T1547.006': 'Kernel modules', 'T1548.003': 'Sudo abuse', T1562: 'Impair defenses',
+  'T1562.001': 'Disable security tools', 'T1562.008': 'Disable cloud logs', 'T1562.012': 'Disable Linux auditing', 'T1565.001': 'Stored data manipulation', T1036: 'Masquerading',
+  'T1595.002': 'Vulnerability scanning', 'T1595.003': 'Wordlist scanning',
+};
+export const techniquesOf = (tags) => (tags || []).filter((x) => /^attack\.t\d/i.test(x)).map((x) => x.slice(7).toUpperCase());
+export const techniqueName = (id) => (TECHNIQUES[id] ? t(TECHNIQUES[id]) : '');
 
 export function toast(title, detail, action) {
   const close = () => { clearTimeout(timer); el.remove(); };
-  const el = h('div', { class: 'toast' }, h('strong', {}, title), h('span', { class: 'dim mono' }, detail || ''),
+  const el = h('div', { class: 'toast' }, h('strong', {}, title), h('span', { class: 'dim' }, detail || ''),
     action && h('button', { class: 'btn', onclick: () => { close(); action.run(); } }, action.label));
   const timer = setTimeout(close, 7000);
   const box = document.getElementById('toasts');
-  box.append(el);
-  const max = matchMedia('(max-width: 720px)').matches ? 1 : 3;
-  while (box.children.length > max) box.firstChild.remove();
+  box.replaceChildren(el);
 }
