@@ -1,0 +1,105 @@
+title: Sudo Attempt By Unauthorized User
+id: d19e8027-00ad-5053-9427-5db81861b99e
+name: sudo_not_allowed
+status: stable
+description: A user without sudo rights tried to use it.
+level: medium
+tags:
+  - attack.privilege_escalation
+  - attack.t1548.003
+logsource:
+  product: linux
+  service: sudo
+detection:
+  selection:
+    reason|contains: NOT in sudoers
+  condition: selection
+---
+title: Password Hashes Read Through Sudo
+id: d1cd3d57-1777-5653-a1e2-30dcc841a435
+name: sudo_shadow
+status: stable
+description: Password hashes were accessed directly.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1003.008
+logsource:
+  product: linux
+  service: sudo
+detection:
+  selection:
+    CommandLine|contains:
+      - /etc/shadow
+      - /etc/gshadow
+  condition: selection
+falsepositives:
+  - Backup scripts
+---
+title: Shell Escape Through Allowed Sudo Command
+id: d038b516-6e85-5685-9769-be924b7aacd7
+name: sudo_escape
+status: stable
+description: A harmless looking command allowed in sudoers was used to start a root shell (GTFOBins).
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1548.003
+logsource:
+  product: linux
+  service: sudo
+detection:
+  editor:
+    CommandLine|re: '/(vim?|less|man|ed)\b.*(!|-c\s).*sh\b'
+  find:
+    CommandLine|contains|all:
+      - /find
+      - -exec
+    CommandLine|re: '/(ba|z|da)?sh\b'
+  awk:
+    CommandLine|contains|all:
+      - awk
+      - system(
+  condition: 1 of them
+---
+title: System Logs Deleted
+id: c2093cc5-68f3-57af-9ba0-1999c7a305c7
+name: log_removal
+status: stable
+description: Log files were removed or emptied by hand.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1070.002
+logsource:
+  product: linux
+  service: sudo
+detection:
+  tool:
+    CommandLine|re: '/(rm|shred|truncate)\s'
+  target:
+    CommandLine|contains: /var/log/
+  condition: tool and target
+falsepositives:
+  - Manual disk cleanup
+---
+title: Reverse Shell Command
+id: 43df5e5e-0475-55e4-91bd-03bf19109910
+name: reverse_shell
+status: stable
+description: A command connects a shell to a remote host.
+level: critical
+tags:
+  - attack.execution
+  - attack.t1059.004
+logsource:
+  product: linux
+  service: sudo
+detection:
+  devtcp:
+    CommandLine|contains:
+      - /dev/tcp/
+      - /dev/udp/
+  netcat:
+    CommandLine|re: '\b(nc|ncat|netcat)\b.*\s-\w*e'
+  condition: 1 of them

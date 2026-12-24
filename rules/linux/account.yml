@@ -1,0 +1,18 @@
+title: Second Account With UID 0 Created
+id: fe69d2a2-ba1c-530d-ac8c-7a4b72aa9c2f
+name: uid0_user
+status: stable
+description: A new account has full root rights.
+level: critical
+tags:
+  - attack.persistence
+  - attack.t1136.001
+logsource:
+  product: linux
+  service: useradd
+detection:
+  selection:
+    message|contains|all:
+      - 'new user:'
+      - ', UID=0,'
+  condition: selection

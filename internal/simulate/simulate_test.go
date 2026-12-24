@@ -1,0 +1,89 @@
+package simulate_test
+
+import (
+	"math/rand/v2"
+	"testing"
+	"time"
+
+	"nazar/internal/detect"
+	"nazar/internal/event"
+	"nazar/internal/parse"
+	"nazar/internal/sigma"
+	"nazar/internal/simulate"
+	"nazar/rules"
+)
+
+func detector(t testing.TB) *detect.Detector {
+	e, err := sigma.LoadFS(rules.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return detect.New(e)
+}
+
+func event1(t testing.TB, l simulate.Line, now time.Time) *event.Event {
+	ev, err := parse.Line(l.Format, l.Text, now)
+	if err != nil {
+		t.Fatalf("simulator wrote a line its parser rejects: %q: %v", l.Text, err)
+	}
+	return ev
+}
+
+// Every bundled rule that can alert must fire on the simulated intrusion. The rules about
+// Nazar itself need the server and are covered by the api tests.
+func TestAttackCoversEveryRule(t *testing.T) {
+	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
+	for seed := range uint64(20) {
+		d := detector(t)
+		fired := map[string]bool{}
+		for _, l := range simulate.Attack(rand.New(rand.NewPCG(seed, 1)), now) {
+			for _, a := range d.Process(event1(t, l, now)) {
+				fired[a.Title] = true
+			}
+		}
+		e := d.Engine()
+		for _, r := range e.Rules {
+			if !e.Silent(r.ID) && !fired[r.Title] {
+				t.Errorf("seed %d: rule %q did not fire", seed, r.Title)
+			}
+		}
+		for _, c := range e.Correlations {
+			if c.Source != "nazar/self.yml" && !fired[c.Title] {
+				t.Errorf("seed %d: correlation %q did not fire", seed, c.Title)
+			}
+		}
+	}
+}
+
+func TestBenignTrafficIsQuiet(t *testing.T) {
+	d := detector(t)
+	r := rand.New(rand.NewPCG(7, 7))
+	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
+	const n = 100_000
+	at := now.Add(-24 * time.Hour)
+	for range n {
+		at = at.Add(24 * time.Hour / n)
+		for _, a := range d.Process(event1(t, simulate.Benign(r, at), now)) {
+			t.Fatalf("false positive: %s on %v", a.Title, a.Entity)
+		}
+	}
+}
+
+func BenchmarkParseAndDetect(b *testing.B) {
+	d := detector(b)
+	r := rand.New(rand.NewPCG(1, 1))
+	now := time.Now()
+	lines := make([]simulate.Line, 10_000)
+	for i := range lines {
+		lines[i] = simulate.Benign(r, now)
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		l := lines[i%len(lines)]
+		ev, _ := parse.Line(l.Format, l.Text, now)
+		d.Process(ev)
+		i++
+	}
+	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "events/s")
+}

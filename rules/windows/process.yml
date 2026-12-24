@@ -1,0 +1,96 @@
+title: Encoded PowerShell Command
+id: 02c98b10-0db5-5990-b747-ee5457478ee5
+name: win_encoded_ps
+status: stable
+description: PowerShell was started with a Base64 command.
+level: high
+tags:
+  - attack.execution
+  - attack.t1059.001
+  - attack.t1027
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  image:
+    Image|endswith:
+      - \powershell.exe
+      - \pwsh.exe
+  flag:
+    CommandLine|re|i: '\s[-/]e(n|nc|nco\w*)?\s+[A-Za-z0-9+/=]{20,}'
+  condition: image and flag
+falsepositives:
+  - Some management agents
+---
+title: LSASS Memory Dump
+id: d42fc920-8b42-55b7-90c8-5f1297c81ae3
+name: win_lsass
+status: stable
+description: Credentials are being extracted from memory.
+level: critical
+tags:
+  - attack.credential_access
+  - attack.t1003.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  comsvcs:
+    CommandLine|contains|all:
+      - comsvcs
+      - MiniDump
+  procdump:
+    Image|contains: procdump
+    CommandLine|contains: lsass
+  condition: 1 of them
+---
+title: Shadow Copies Deleted
+id: d242372c-2c42-5c6a-a588-c6acc59277c1
+name: win_shadow_copies
+status: stable
+description: Backups are being removed, usually right before ransomware encrypts files.
+level: critical
+tags:
+  - attack.impact
+  - attack.t1490
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  vssadmin:
+    CommandLine|contains|all:
+      - vssadmin
+      - delete
+      - shadows
+  wmic:
+    CommandLine|contains|all:
+      - shadowcopy
+      - delete
+  condition: 1 of them
+---
+title: Office Application Started A Shell
+id: 8ce00bbd-f9e9-5ef9-b141-e20f7c5f3054
+name: win_office_child
+status: stable
+description: A document probably ran a malicious macro.
+level: high
+tags:
+  - attack.execution
+  - attack.t1204.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  parent:
+    ParentImage|endswith:
+      - \winword.exe
+      - \excel.exe
+      - \powerpnt.exe
+      - \outlook.exe
+  child:
+    Image|endswith:
+      - \cmd.exe
+      - \powershell.exe
+      - \wscript.exe
+      - \mshta.exe
+  condition: parent and child

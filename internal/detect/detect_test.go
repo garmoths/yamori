@@ -130,7 +130,7 @@ func TestChainedCorrelation(t *testing.T) {
 title: Brute force succeeded
 id: breach
 level: critical
-correlation: {type: temporal_ordered, rules: [brute, ok], group-by: [src_ip], timespan: 10m, generate: true}
+correlation: {type: temporal_ordered, rules: [brute, ok], group-by: [src_ip], timespan: 10m}
 `)
 	evs := []*event.Event{login(0, "failure", "a", "u"), login(1, "failure", "a", "u"), login(2, "failure", "a", "u")}
 	if len(fired(d, "breach", append(evs, login(3, "success", "b", "u"))...)) != 0 {

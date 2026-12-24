@@ -187,8 +187,11 @@ func TestCorrelationReferences(t *testing.T) {
 	if e.Correlations[0].ID != "c2" || e.Correlations[1].ID != "c1" {
 		t.Error("correlations are not in dependency order")
 	}
-	if e.Silent("b") || !e.Silent("c2") {
-		t.Error("generate flag not honoured")
+	if e.Silent("b") || e.Silent("c2") {
+		t.Error("generate: true or a referenced correlation was silenced")
+	}
+	if e, err = load(base + cor("c1", "b, b", "")); err != nil || !e.Silent("b") {
+		t.Errorf("a building block must be silent by default: %v", err)
 	}
 	if _, err := load(base + cor("c1", "c2, b", "") + cor("c2", "c1, b", "")); err == nil {
 		t.Error("reference cycle accepted")

@@ -1,0 +1,88 @@
+title: SSH Login Failed
+id: 5a7c9900-cab4-5886-bc7e-b9f6985bc7d3
+name: ssh_failed
+status: stable
+description: Building block for the correlations below.
+level: low
+logsource:
+  product: linux
+  service: sshd
+detection:
+  selection:
+    action: login
+    outcome: failure
+  condition: selection
+---
+title: SSH Login Succeeded
+id: 032948d1-fd29-5790-8133-9f7d2733b7d9
+name: ssh_success
+status: stable
+description: Building block for the correlations below.
+level: informational
+logsource:
+  product: linux
+  service: sshd
+detection:
+  selection:
+    action: login
+    outcome: success
+  condition: selection
+---
+title: SSH Brute Force
+id: 4a0d36f7-becf-5607-a783-fbd64cc740d3
+name: ssh_bruteforce
+status: stable
+description: Many failed SSH logins from one address.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - ssh_failed
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    gte: 10
+---
+title: SSH Password Spraying
+id: 894b7262-18f5-5568-8d3a-65e2c83c59e9
+name: ssh_spraying
+status: stable
+description: One address tries many different accounts.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.003
+correlation:
+  type: value_count
+  rules:
+    - ssh_failed
+  group-by:
+    - src_ip
+  timespan: 10m
+  condition:
+    field: user
+    gte: 8
+---
+title: Successful SSH Login After Brute Force
+id: 9c59b99d-77f6-573a-a44f-16dbdc164b9e
+name: ssh_bruteforce_success
+status: stable
+description: An address that was brute forcing SSH has logged in. Treat the account as compromised.
+level: critical
+tags:
+  - attack.initial_access
+  - attack.t1078
+  - attack.credential_access
+  - attack.t1110
+correlation:
+  type: temporal_ordered
+  rules:
+    - ssh_bruteforce
+    - ssh_success
+  group-by:
+    - src_ip
+  timespan: 30m

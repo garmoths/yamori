@@ -1,0 +1,32 @@
+title: Web Page Not Found
+id: 08d7651b-3114-55d7-b917-048e60acaf39
+name: web_404
+status: stable
+description: Building block for content discovery.
+level: informational
+logsource:
+  category: webserver
+detection:
+  selection:
+    sc-status: 404
+  condition: selection
+---
+title: Web Content Discovery
+id: 5d835fc0-2797-5870-9023-89a6e5626101
+name: web_discovery
+status: stable
+description: One address asks for many different missing pages.
+level: medium
+tags:
+  - attack.reconnaissance
+  - attack.t1595.003
+correlation:
+  type: value_count
+  rules:
+    - web_404
+  group-by:
+    - src_ip
+  timespan: 1m
+  condition:
+    field: cs-uri-stem
+    gte: 25

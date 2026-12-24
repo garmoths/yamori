@@ -1,0 +1,105 @@
+title: SQL Injection Attempt
+id: 63c0f86d-df20-5aca-9d72-c7b30063310c
+name: web_sqli
+status: stable
+description: Typical SQL injection payload in the request, after decoding.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-decoded|re|i:
+      - 'union\s+(all\s+)?select\b'
+      - '''\s*(or|and)\s+[''"]?\d+[''"]?\s*=\s*[''"]?\d'
+      - '\b(sleep|benchmark|pg_sleep|waitfor\s+delay)\s*\('
+      - 'information_schema\.'
+  condition: selection
+---
+title: Path Traversal Attempt
+id: dcedb68e-1e31-5560-9736-aaefe63bda5d
+name: web_traversal
+status: stable
+description: The request tries to leave the web root.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  category: webserver
+detection:
+  dots:
+    cs-uri-decoded|contains:
+      - ../../
+      - ..\..\
+  files:
+    cs-uri-decoded|contains:
+      - /etc/passwd
+      - /proc/self/environ
+      - win.ini
+  condition: dots or files
+---
+title: Log4Shell Exploitation Attempt
+id: 933fedaf-b805-5399-843b-11ea4cad26ab
+name: web_log4shell
+status: stable
+description: JNDI lookup string in a request field, including common obfuscation.
+level: critical
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - cve.2021.44228
+logsource:
+  category: webserver
+detection:
+  uri:
+    cs-uri-decoded|re|i: '\$\{(jndi|[^}]{0,40}:-?j\}?)'
+  agent:
+    cs-user-agent|re|i: '\$\{(jndi|[^}]{0,40}:-?j\}?)'
+  referer:
+    cs-referer|re|i: '\$\{(jndi|[^}]{0,40}:-?j\}?)'
+  condition: 1 of them
+---
+title: Vulnerability Scanner User Agent
+id: cca23ed2-0fb4-58d8-92fd-54fceaad7722
+name: web_scanner
+status: stable
+description: The client identifies itself as a scanning tool.
+level: medium
+tags:
+  - attack.reconnaissance
+  - attack.t1595.002
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-user-agent|contains:
+      - sqlmap
+      - nikto
+      - nuclei
+      - gobuster
+      - wpscan
+      - masscan
+  condition: selection
+falsepositives:
+  - Your own authorized scans
+---
+title: Web Shell In Upload Directory
+id: d373d281-5f38-52ab-aa52-ed5882499858
+name: web_shell
+status: stable
+description: A script inside an upload directory was executed.
+level: critical
+tags:
+  - attack.persistence
+  - attack.t1505.003
+logsource:
+  category: webserver
+detection:
+  location:
+    cs-uri-stem|re|i: '/(uploads?|images|files|tmp)/.*\.(php\d?|phtml|jspx?|aspx?)$'
+  answered:
+    sc-status: 200
+  condition: location and answered

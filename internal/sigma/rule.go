@@ -209,8 +209,12 @@ func NewEngine(rules []*Rule, cors []*Correlation) (*Engine, error) {
 				return nil, fmt.Errorf("%s: unknown rule reference %q", c.Source, ref)
 			}
 			c.RuleIDs = append(c.RuleIDs, id)
-			e.silent[id] = true
-			loud[id] = loud[id] || c.Generate
+			// Only plain rules are building blocks. A correlation that feeds another one is
+			// a finding in its own right and keeps alerting.
+			if byID[id] == nil {
+				e.silent[id] = true
+				loud[id] = loud[id] || c.Generate
+			}
 		}
 	}
 	for id := range loud {

@@ -1,0 +1,303 @@
+// Package api serves the HTTP interface.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	"nazar/internal/auth"
+	"nazar/internal/detect"
+	"nazar/internal/event"
+	"nazar/internal/pipeline"
+	"nazar/internal/store"
+	"nazar/web"
+)
+
+const (
+	sessionTTL  = 12 * time.Hour
+	maxBody     = 64 << 10
+	maxIngest   = 10 << 20
+	requestTime = 15 * time.Second
+)
+
+// Config holds deployment choices.
+type Config struct {
+	SecureCookies  bool           // set when served over TLS, directly or through a proxy
+	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed
+}
+
+type Server struct {
+	cfg     Config
+	store   *store.Store
+	pipe    *pipeline.Pipeline
+	hub     *hub
+	byIP    *auth.Limiter
+	byUser  *auth.Limiter
+	handler http.Handler
+	started time.Time
+}
+
+// New wires the routes. Attach must be called before serving.
+func New(cfg Config, st *store.Store) *Server {
+	s := &Server{cfg: cfg, store: st, hub: newHub(), started: time.Now(),
+		byIP: auth.NewLimiter(20, 5*time.Minute), byUser: auth.NewLimiter(10, 5*time.Minute)}
+	mux := http.NewServeMux()
+	static, err := fs.Sub(web.Files, "static")
+	if err != nil {
+		panic(err)
+	}
+	mux.Handle("GET /", http.FileServerFS(static))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("POST /api/v1/ingest", wrap(s.ingest))
+	mux.HandleFunc("POST /api/v1/login", wrap(s.login))
+
+	route := func(pattern string, need auth.Role, h func(http.ResponseWriter, *http.Request, store.User) error) {
+		mux.HandleFunc(pattern, wrap(func(w http.ResponseWriter, r *http.Request) error {
+			u, err := s.session(r)
+			if err != nil {
+				return err
+			}
+			if auth.ParseRole(u.Role) < need {
+				return fail(http.StatusForbidden, "your role does not allow this")
+			}
+			return h(w, r, u)
+		}))
+	}
+	route("POST /api/v1/logout", auth.Viewer, s.logout)
+	route("GET /api/v1/me", auth.Viewer, s.me)
+	route("GET /api/v1/stats", auth.Viewer, s.stats)
+	route("GET /api/v1/events", auth.Viewer, s.events)
+	route("GET /api/v1/alerts", auth.Viewer, s.alerts)
+	route("GET /api/v1/alerts/{id}", auth.Viewer, s.alert)
+	route("PATCH /api/v1/alerts/{id}", auth.Analyst, s.triage)
+	route("GET /api/v1/rules", auth.Viewer, s.rules)
+	route("POST /api/v1/rules/test", auth.Analyst, s.testRule)
+	route("GET /api/v1/stream", auth.Viewer, s.stream)
+	route("GET /api/v1/audit", auth.Admin, s.audit)
+	route("GET /api/v1/tokens", auth.Admin, s.tokens)
+	route("POST /api/v1/tokens", auth.Admin, s.addToken)
+	route("DELETE /api/v1/tokens/{id}", auth.Admin, s.revokeToken)
+	route("GET /api/v1/users", auth.Admin, s.users)
+	route("POST /api/v1/users", auth.Admin, s.addUser)
+	route("PUT /api/v1/users/{id}", auth.Admin, s.updateUser)
+
+	// Rejects cross-site state changes using Sec-Fetch-Site and Origin; together with
+	// SameSite=Strict cookies this covers CSRF without tokens.
+	s.handler = headers(http.NewCrossOriginProtection().Handler(mux))
+	return s
+}
+
+// Attach connects the pipeline, which itself needs Notify.
+func (s *Server) Attach(p *pipeline.Pipeline) { s.pipe = p }
+
+// Notify pushes alerts to connected browsers.
+func (s *Server) Notify(a []detect.Alert) { s.hub.publish(a) }
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// Shutdown ends live streams so that http.Server.Shutdown can finish.
+func (s *Server) Shutdown() { s.hub.close() }
+
+func headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		} else {
+			h.Set("Cache-Control", "no-cache")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type httpError struct {
+	code int
+	msg  string
+}
+
+func (e *httpError) Error() string { return e.msg }
+
+func fail(code int, msg string) error { return &httpError{code, msg} }
+
+// wrap maps errors to responses. Anything unexpected is logged and hidden from the client.
+func wrap(h func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		err := h(w, r)
+		if err == nil {
+			return
+		}
+		var he *httpError
+		var tooBig *http.MaxBytesError
+		switch {
+		case errors.As(err, &he):
+		case errors.As(err, &tooBig):
+			he = &httpError{http.StatusRequestEntityTooLarge, "request is too large"}
+		case errors.Is(err, store.ErrNotFound):
+			he = &httpError{http.StatusNotFound, "not found"}
+		case errors.Is(err, store.ErrExists), errors.Is(err, store.ErrLastAdmin):
+			he = &httpError{http.StatusConflict, err.Error()}
+		case errors.Is(err, context.DeadlineExceeded):
+			he = &httpError{http.StatusGatewayTimeout, "query took too long, narrow the time range"}
+		case r.Context().Err() != nil:
+			return // the client is gone
+		default:
+			slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+			he = &httpError{http.StatusInternalServerError, "internal error"}
+		}
+		reply(w, he.code, map[string]string{"error": he.msg})
+	}
+}
+
+func reply(w http.ResponseWriter, code int, v any) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+	return nil
+}
+
+func body(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return err
+		}
+		return fail(http.StatusBadRequest, "invalid request body")
+	}
+	return nil
+}
+
+// clientIP walks X-Forwarded-For from the right and stops at the first untrusted hop,
+// so a client cannot choose its own address by sending the header.
+func (s *Server) clientIP(r *http.Request) string {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	ip := ap.Addr().Unmap()
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0 && s.trusted(ip); i-- {
+		next, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		ip = next.Unmap()
+	}
+	return ip.String()
+}
+
+func (s *Server) trusted(ip netip.Addr) bool {
+	for _, p := range s.cfg.TrustedProxies {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) cookieName() string {
+	if s.cfg.SecureCookies {
+		return "__Host-nazar" // the browser enforces Secure, Path=/ and no Domain
+	}
+	return "nazar"
+}
+
+func (s *Server) session(r *http.Request) (store.User, error) {
+	c, err := r.Cookie(s.cookieName())
+	if err != nil {
+		return store.User{}, fail(http.StatusUnauthorized, "sign in required")
+	}
+	u, err := s.store.SessionUser(r.Context(), auth.HashToken(c.Value))
+	if errors.Is(err, store.ErrNotFound) {
+		return u, fail(http.StatusUnauthorized, "sign in required")
+	}
+	return u, err
+}
+
+func (s *Server) setCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: s.cfg.SecureCookies, SameSite: http.SameSiteStrictMode})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
+	var in struct{ Name, Password string }
+	if err := body(w, r, &in); err != nil {
+		return err
+	}
+	ip := s.clientIP(r)
+	name := strings.ToLower(in.Name)
+	if len(in.Name) > 64 || len(in.Password) > 256 {
+		return fail(http.StatusUnauthorized, "wrong name or password")
+	}
+	// The account limit is keyed with the address too: keyed by name alone, anyone could
+	// lock a known user out.
+	if !s.byIP.Allow(ip) || !s.byUser.Allow(ip+"|"+name) {
+		s.observeLogin(in.Name, ip, "blocked")
+		w.Header().Set("Retry-After", "300")
+		return fail(http.StatusTooManyRequests, "too many attempts, try again in a few minutes")
+	}
+	u, err := s.store.UserByName(r.Context(), in.Name)
+	ok := false
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		auth.VerifyDummy(in.Password)
+	case err != nil:
+		return err
+	default:
+		ok = auth.VerifyPassword(in.Password, u.Password) && !u.Disabled
+	}
+	if !ok {
+		s.observeLogin(in.Name, ip, "failure")
+		if err := s.store.Audit(r.Context(), in.Name, "login.failed", "", "", ip); err != nil {
+			return err
+		}
+		return fail(http.StatusUnauthorized, "wrong name or password")
+	}
+	s.byUser.Reset(ip + "|" + name)
+	s.observeLogin(u.Name, ip, "success")
+	tok := auth.NewToken("")
+	if err := errors.Join(s.store.AddSession(r.Context(), auth.HashToken(tok), u.ID, time.Now().Add(sessionTTL)),
+		s.store.Audit(r.Context(), u.Name, "login", "", "", ip)); err != nil {
+		return err
+	}
+	s.setCookie(w, tok, int(sessionTTL.Seconds()))
+	return reply(w, http.StatusOK, u)
+}
+
+// observeLogin feeds Nazar's own sign-ins to the detection pipeline.
+func (s *Server) observeLogin(name, ip, outcome string) {
+	now := time.Now().UTC()
+	err := s.pipe.Submit([]*event.Event{{ID: event.NewID(), Time: now, Received: now, Host: "nazar",
+		Source: event.LogSource{Product: "nazar", Service: "auth"}, Message: "nazar login " + outcome,
+		Fields: map[string]any{"action": "login", "outcome": outcome, "user": name, "src_ip": ip}}})
+	if err != nil {
+		slog.Warn("login event dropped", "err", err)
+	}
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, u store.User) error {
+	c, _ := r.Cookie(s.cookieName())
+	if err := errors.Join(s.store.DeleteSession(r.Context(), auth.HashToken(c.Value)),
+		s.store.Audit(r.Context(), u.Name, "logout", "", "", s.clientIP(r))); err != nil {
+		return err
+	}
+	s.setCookie(w, "", -1)
+	return reply(w, http.StatusOK, struct{}{})
+}
+
+func (s *Server) me(w http.ResponseWriter, _ *http.Request, u store.User) error {
+	return reply(w, http.StatusOK, u)
+}

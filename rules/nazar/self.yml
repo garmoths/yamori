@@ -1,0 +1,67 @@
+title: Nazar Login Failed
+id: 63dde076-0233-50a8-8ca8-9f03cf534b72
+name: nazar_login_failed
+status: stable
+description: Building block for the correlation below.
+level: low
+logsource:
+  product: nazar
+  service: auth
+detection:
+  selection:
+    outcome:
+      - failure
+      - blocked
+  condition: selection
+---
+title: Brute Force Against Nazar
+id: 43e3f36e-d5b2-5abb-a3f6-95927f0e0689
+name: nazar_bruteforce
+status: stable
+description: Someone is guessing passwords for this system.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110
+correlation:
+  type: event_count
+  rules:
+    - nazar_login_failed
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    gte: 5
+---
+title: Unparsed Log Line
+id: 335dd906-7299-5560-8a9b-bb073c6395de
+name: nazar_unparsed
+status: stable
+description: Building block for the correlation below.
+level: informational
+logsource:
+  product: nazar
+  service: unparsed
+detection:
+  selection:
+    format|exists: true
+  condition: selection
+---
+title: Many Unparsed Log Lines
+id: db06e2a6-c69f-596f-b273-a7d1d2fd40d2
+name: nazar_unparsed_burst
+status: stable
+description: A log source changed its format or is being tampered with. Detection is blind to these lines.
+level: low
+tags:
+  - attack.defense_evasion
+  - attack.t1562
+correlation:
+  type: event_count
+  rules:
+    - nazar_unparsed
+  group-by:
+    - format
+  timespan: 5m
+  condition:
+    gte: 50

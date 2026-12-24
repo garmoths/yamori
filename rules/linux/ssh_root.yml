@@ -1,0 +1,20 @@
+title: Direct Root Login Over SSH
+id: 2a30aaf2-3f9e-5c76-8c32-45f5c717bf84
+name: ssh_root_login
+status: stable
+description: Root should log in through a personal account and sudo.
+level: medium
+tags:
+  - attack.initial_access
+  - attack.t1078.003
+logsource:
+  product: linux
+  service: sshd
+detection:
+  selection:
+    action: login
+    outcome: success
+    user: root
+  condition: selection
+falsepositives:
+  - Automation that still uses the root account
