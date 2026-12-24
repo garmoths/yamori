@@ -1,0 +1,233 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"nazar/internal/api"
+	"nazar/internal/auth"
+	"nazar/internal/detect"
+	"nazar/internal/event"
+	"nazar/internal/parse"
+	"nazar/internal/pipeline"
+	"nazar/internal/sigma"
+	"nazar/internal/simulate"
+	"nazar/internal/store"
+)
+
+type options struct {
+	addr, data, rules, cert, key, proxies string
+	retention                             time.Duration
+	queue                                 int
+	secure                                bool
+	after                                 func(context.Context, *pipeline.Pipeline) // runs once listening
+}
+
+func serve(args []string) error {
+	var o options
+	f := flag.NewFlagSet("serve", flag.ContinueOnError)
+	f.StringVar(&o.addr, "addr", "127.0.0.1:8787", "listen address")
+	f.StringVar(&o.data, "data", "data", "data directory")
+	f.StringVar(&o.rules, "rules", "", "rule directory (default: bundled rules); SIGHUP reloads it")
+	f.StringVar(&o.cert, "tls-cert", "", "TLS certificate file")
+	f.StringVar(&o.key, "tls-key", "", "TLS key file")
+	f.StringVar(&o.proxies, "trusted-proxies", "", "comma separated CIDRs whose X-Forwarded-For is trusted")
+	f.BoolVar(&o.secure, "secure-cookies", false, "set when a proxy terminates TLS")
+	f.DurationVar(&o.retention, "retention", 30*24*time.Hour, "delete events older than this")
+	f.IntVar(&o.queue, "queue", 100_000, "events held in memory before clients are told to retry")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	return listen(o)
+}
+
+func listen(o options) error {
+	cfg := api.Config{SecureCookies: o.secure || o.cert != ""}
+	for _, p := range strings.FieldsFunc(o.proxies, func(r rune) bool { return r == ',' || r == ' ' }) {
+		pre, err := netip.ParsePrefix(p)
+		if err != nil {
+			return err
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, pre)
+	}
+	if host, _, err := net.SplitHostPort(o.addr); err != nil {
+		return err
+	} else if ip, err := netip.ParseAddr(host); !cfg.SecureCookies && host != "localhost" && (err != nil || !ip.IsLoopback()) {
+		return errors.New("refusing to listen beyond this machine without TLS: use -tls-cert and -tls-key, or -secure-cookies behind a TLS proxy")
+	}
+	engine, err := sigma.LoadFS(ruleFS(o.rules))
+	if err != nil {
+		return fmt.Errorf("rules: %w", err)
+	}
+	st, err := store.Open(o.data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	srv := api.New(cfg, st)
+	pipe := pipeline.New(detect.New(engine), st, o.queue, srv.Notify)
+	defer pipe.Close() // runs before st.Close, so queued events are stored
+	srv.Attach(pipe)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go reload(ctx, o.rules, pipe)
+	go retain(ctx, st, o.retention)
+
+	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
+	hs.RegisterOnShutdown(srv.Shutdown)
+	ln, err := net.Listen("tcp", o.addr)
+	if err != nil {
+		return err
+	}
+	failed := make(chan error, 1)
+	go func() {
+		if o.cert != "" {
+			failed <- hs.ServeTLS(ln, o.cert, o.key)
+		} else {
+			failed <- hs.Serve(ln)
+		}
+	}()
+	slog.Info("listening", "addr", ln.Addr().String(), "rules", len(engine.Rules), "correlations", len(engine.Correlations))
+	if o.after != nil {
+		go o.after(ctx, pipe)
+	}
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("shutting down")
+	end, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return hs.Shutdown(end)
+}
+
+// reload swaps in new rules on SIGHUP and keeps the old ones if any file is invalid.
+func reload(ctx context.Context, dir string, p *pipeline.Pipeline) {
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-hup:
+			e, err := sigma.LoadFS(ruleFS(dir))
+			if err != nil {
+				slog.Error("rules not reloaded", "err", err)
+				continue
+			}
+			p.SetDetector(detect.New(e))
+			slog.Info("rules reloaded", "rules", len(e.Rules), "correlations", len(e.Correlations))
+		}
+	}
+}
+
+func retain(ctx context.Context, st *store.Store, keep time.Duration) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		if n, err := st.Purge(ctx, time.Now().Add(-keep)); err != nil && ctx.Err() == nil {
+			slog.Error("retention failed", "err", err)
+		} else if n > 0 {
+			slog.Info("old events deleted", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// demo runs a throwaway instance: a day of history with two intrusions, then live traffic.
+func demo(args []string) error {
+	f := flag.NewFlagSet("demo", flag.ContinueOnError)
+	addr := f.String("addr", "127.0.0.1:8787", "listen address")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "nazar-demo-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	st, err := store.Open(dir)
+	if err != nil {
+		return err
+	}
+	pw := os.Getenv("NAZAR_DEMO_PASSWORD")
+	if pw == "" {
+		pw = auth.NewToken("")[:20]
+		fmt.Printf("Sign in as admin with password %s\n", pw)
+	}
+	if err := auth.CheckPolicy(pw); err != nil {
+		return err
+	}
+	err = errors.Join(st.AddUser(context.Background(), "admin", auth.HashPassword(pw), "admin"),
+		st.Audit(context.Background(), "cli", "user.create", "admin", "admin", ""), st.Close())
+	if err != nil {
+		return err
+	}
+	return listen(options{addr: *addr, data: dir, retention: 30 * 24 * time.Hour, queue: 100_000, after: traffic})
+}
+
+func traffic(ctx context.Context, p *pipeline.Pipeline) {
+	r := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0))
+	send := func(lines []simulate.Line) {
+		evs := make([]*event.Event, 0, len(lines))
+		for _, l := range lines {
+			if ev, err := parse.Line(l.Format, l.Text, time.Now()); err == nil {
+				evs = append(evs, ev)
+			}
+		}
+		for errors.Is(p.Submit(evs), pipeline.ErrFull) && ctx.Err() == nil {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	now := time.Now()
+	const history = 20_000
+	at := now.Add(-24 * time.Hour)
+	attacks := []time.Time{now.Add(-17 * time.Hour), now.Add(-5 * time.Hour)}
+	var batch []simulate.Line
+	for range history {
+		at = at.Add(24 * time.Hour / history)
+		batch = append(batch, simulate.Benign(r, at))
+		if len(attacks) > 0 && at.After(attacks[0]) {
+			batch, attacks = append(batch, simulate.Attack(r, attacks[0])...), attacks[1:]
+		}
+		if len(batch) >= 1000 {
+			send(batch)
+			batch = nil
+		}
+	}
+	send(batch)
+	tick := time.NewTicker(400 * time.Millisecond)
+	defer tick.Stop()
+	for n := 1; ; n++ {
+		select {
+		case <-ctx.Done():
+			return
+		case t := <-tick.C:
+			send([]simulate.Line{simulate.Benign(r, t)})
+			if n%150 == 50 { // roughly once a minute, starting after 20 seconds
+				send(simulate.Attack(r, t))
+			}
+		}
+	}
+}

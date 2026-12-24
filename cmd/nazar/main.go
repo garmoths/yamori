@@ -1,0 +1,167 @@
+// Command nazar is a small SIEM: it collects logs, detects attacks and shows alerts.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"strings"
+
+	"golang.org/x/term"
+
+	"nazar/internal/auth"
+	"nazar/internal/sigma"
+	"nazar/internal/store"
+	"nazar/rules"
+)
+
+const usage = `Usage: nazar <command> [flags]
+
+  serve          run the server
+  demo           run with simulated traffic in a temporary directory
+  user add       create an account (the password is read from the terminal or stdin)
+  token add      create an ingest token
+  rules check    compile rules and report errors
+  audit verify   check the audit log for tampering
+
+Run "nazar <command> -h" for flags.`
+
+func main() {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, "nazar:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	cmd := strings.Join(args[:min(2, len(args))], " ")
+	switch {
+	case len(args) > 0 && args[0] == "serve":
+		return serve(args[1:])
+	case len(args) > 0 && args[0] == "demo":
+		return demo(args[1:])
+	case cmd == "user add":
+		return userAdd(args[2:])
+	case cmd == "token add":
+		return tokenAdd(args[2:])
+	case cmd == "rules check":
+		return rulesCheck(args[2:])
+	case cmd == "audit verify":
+		return auditVerify(args[2:])
+	}
+	fmt.Fprintln(os.Stderr, usage)
+	return errors.New("unknown command")
+}
+
+func flags(name string) (*flag.FlagSet, *string) {
+	f := flag.NewFlagSet(name, flag.ContinueOnError)
+	return f, f.String("data", "data", "data directory")
+}
+
+func userAdd(args []string) error {
+	f, data := flags("user add")
+	name := f.String("name", "", "user name")
+	role := f.String("role", "viewer", "viewer, analyst or admin")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if *name == "" || auth.ParseRole(*role) == 0 {
+		return errors.New("a -name and a valid -role are required")
+	}
+	pw, err := readPassword()
+	if err != nil {
+		return err
+	}
+	if err := auth.CheckPolicy(pw); err != nil {
+		return err
+	}
+	st, err := store.Open(*data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := context.Background()
+	if err := st.AddUser(ctx, *name, auth.HashPassword(pw), *role); err != nil {
+		return err
+	}
+	return st.Audit(ctx, "cli", "user.create", *name, *role, "")
+}
+
+// readPassword never takes the password as a flag, where other users could see it in ps.
+func readPassword() (string, error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		s, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if s = strings.TrimRight(s, "\r\n"); s != "" {
+			err = nil
+		}
+		return s, err
+	}
+	fmt.Fprint(os.Stderr, "Password: ")
+	b, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	return string(b), err
+}
+
+func tokenAdd(args []string) error {
+	f, data := flags("token add")
+	name := f.String("name", "agent", "label for the token")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	st, err := store.Open(*data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	tok := auth.NewToken("nzr_")
+	ctx := context.Background()
+	if err := errors.Join(st.AddToken(ctx, *name, auth.HashToken(tok)), st.Audit(ctx, "cli", "token.create", *name, "", "")); err != nil {
+		return err
+	}
+	fmt.Println(tok)
+	return nil
+}
+
+func ruleFS(dir string) fs.FS {
+	if dir == "" {
+		return rules.Files
+	}
+	return os.DirFS(dir)
+}
+
+func rulesCheck(args []string) error {
+	f := flag.NewFlagSet("rules check", flag.ContinueOnError)
+	dir := f.String("rules", "", "rule directory (default: bundled rules)")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	e, err := sigma.LoadFS(ruleFS(*dir))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%d rules and %d correlations are valid\n", len(e.Rules), len(e.Correlations))
+	return nil
+}
+
+func auditVerify(args []string) error {
+	f, data := flags("audit verify")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	st, err := store.Open(*data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	n, head, err := st.VerifyAudit(context.Background())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%d entries intact\nhead %s\n", n, head)
+	return nil
+}
