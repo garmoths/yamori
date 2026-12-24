@@ -24,7 +24,7 @@ import (
 func shipLogs(args []string) error {
 	f := flag.NewFlagSet("ship", flag.ContinueOnError)
 	server := f.String("url", "http://127.0.0.1:8787", "server address")
-	format := f.String("format", "syslog", "json, syslog or nginx")
+	format := f.String("format", "syslog", parse.Names)
 	tokenFile := f.String("token-file", "", "file holding the ingest token (default: NAZAR_TOKEN)")
 	stateDir := f.String("state", "ship-state", "directory that remembers positions")
 	if err := f.Parse(args); err != nil {

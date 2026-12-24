@@ -1,0 +1,128 @@
+title: AWS Console Login Failed
+id: 998b86f2-5c00-5a86-bb0e-e28e75abc311
+name: aws_login_failed
+status: stable
+description: Building block for the correlation below.
+level: low
+tags:
+  - attack.credential_access
+  - attack.t1110
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventName: ConsoleLogin
+    outcome: failure
+  condition: selection
+---
+title: AWS Console Brute Force
+id: b6d73ff8-4be8-5947-95eb-95994b96958b
+name: aws_bruteforce
+status: stable
+description: Many failed console logins from one address.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110
+correlation:
+  type: event_count
+  rules:
+    - aws_login_failed
+  group-by:
+    - src_ip
+  timespan: 10m
+  condition:
+    gte: 5
+---
+title: AWS Root Account Login
+id: 5f1e0549-f5e7-5a1f-b5f7-b44fda3a76ec
+name: aws_root_login
+status: stable
+description: The root account has unlimited rights and should not be used day to day.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1078.004
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventName: ConsoleLogin
+    outcome: success
+    userIdentity.type: Root
+  condition: selection
+falsepositives:
+  - Tasks that only root can do, such as closing the account
+---
+title: AWS Console Login Without MFA
+id: a0c92ee6-7444-555e-a5d6-6138d47f9d15
+name: aws_no_mfa
+status: stable
+description: A stolen password is enough to use this account.
+level: medium
+tags:
+  - attack.initial_access
+  - attack.t1078.004
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventName: ConsoleLogin
+    outcome: success
+    userIdentity.type: IAMUser
+    additionalEventData.MFAUsed: 'No'
+  condition: selection
+---
+title: AWS Administrator Rights Granted
+id: cfcba5ea-3768-5917-b41d-14ad72bcb248
+name: aws_admin_granted
+status: stable
+description: An identity received the AdministratorAccess policy.
+level: high
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1098.003
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventSource: iam.amazonaws.com
+    eventName:
+      - AttachUserPolicy
+      - AttachRolePolicy
+      - AttachGroupPolicy
+    requestParameters.policyArn|endswith: ':policy/AdministratorAccess'
+    outcome: success
+  condition: selection
+falsepositives:
+  - Account setup
+---
+title: AWS Monitoring Disabled
+id: 012e9cd0-b7f2-5b26-9a06-8d63205d0a42
+name: aws_monitoring_off
+status: stable
+description: CloudTrail or GuardDuty was switched off.
+level: critical
+tags:
+  - attack.defense_evasion
+  - attack.t1562.008
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  trail:
+    eventSource: cloudtrail.amazonaws.com
+    eventName:
+      - StopLogging
+      - DeleteTrail
+  guard:
+    eventSource: guardduty.amazonaws.com
+    eventName: DeleteDetector
+  done:
+    outcome: success
+  condition: (trail or guard) and done

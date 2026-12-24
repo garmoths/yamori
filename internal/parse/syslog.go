@@ -49,23 +49,28 @@ func Syslog(line string, now time.Time) (*event.Event, error) {
 		}
 		ev.Fields["facility"], ev.Fields["severity"] = int64(p/8), int64(p%8)
 	}
-	if app != "" {
-		ev.Fields["process"] = app
-	}
 	if n, err := strconv.ParseInt(pid, 10, 64); err == nil {
 		ev.Fields["pid"] = n
+	}
+	enrich(ev, app)
+	return ev, nil
+}
+
+// enrich sets the service and extracts fields from messages of known programs.
+func enrich(ev *event.Event, app string) {
+	if app != "" {
+		ev.Fields["process"] = app
 	}
 	switch app {
 	case "sshd", "sshd-session", "sshd-auth":
 		ev.Source.Service = "sshd"
 		enrichSSH(ev)
-	case "sudo":
+	case "sudo", "sudo-rs":
 		ev.Source.Service = "sudo"
 		enrichSudo(ev)
 	default:
 		ev.Source.Service = app
 	}
-	return ev, nil
 }
 
 // inferYear picks the year that puts t closest to now without being over a day ahead,

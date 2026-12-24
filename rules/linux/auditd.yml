@@ -1,0 +1,64 @@
+title: Program Started From Temporary Directory
+id: a41943d5-2169-5eea-9dc7-3c13be6f5131
+name: audit_temp_exec
+status: stable
+description: Attackers often store tools where every user can write.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1059.004
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    a0|startswith:
+      - /tmp/
+      - /var/tmp/
+      - /dev/shm/
+  condition: selection
+falsepositives:
+  - Installers that unpack themselves
+---
+title: Kernel Module Loaded By Hand
+id: 7483d1ac-6645-58da-8660-67c0b6ce0b3f
+name: audit_module
+status: stable
+description: A module loaded this way can hide processes and files.
+level: high
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1547.006
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    a0|endswith: insmod
+  condition: selection
+falsepositives:
+  - Driver development
+---
+title: Linux Auditing Disabled
+id: 7a3f0a90-3113-5e02-9b97-02664d80343d
+name: audit_disabled
+status: stable
+description: Later actions on this machine are no longer recorded.
+level: critical
+tags:
+  - attack.defense_evasion
+  - attack.t1562.012
+logsource:
+  product: linux
+  service: auditd
+detection:
+  tool:
+    type: EXECVE
+    a0|endswith: auditctl
+  off:
+    - CommandLine|contains: ' -e 0'
+    - CommandLine|endswith: ' -D'
+  condition: tool and off

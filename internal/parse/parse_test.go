@@ -105,6 +105,7 @@ func TestRejects(t *testing.T) {
 		{"json", "", ErrEmpty}, {"json", "null", ErrFormat}, {"json", "[1]", ErrFormat}, {"json", `{} {}`, ErrFormat},
 		{"json", deep, event.ErrTooDeep}, {"json", strings.Repeat("x", MaxLine+1), ErrTooLong},
 		{"syslog", "garbage", ErrFormat}, {"syslog", "<999>Dec 24 21:58:01 h a: x", ErrFormat}, {"nginx", "garbage", ErrFormat},
+		{"journald", "garbage", ErrFormat}, {"journald", `{"MESSAGE":"no time"}`, ErrFormat}, {"auditd", "garbage", ErrFormat}, {"cloudtrail", `{"Records":[]}`, ErrFormat},
 	} {
 		if _, err := Line(c.format, c.line, now); !errors.Is(err, c.want) {
 			t.Errorf("%s %.30q: err = %v, want %v", c.format, c.line, err, c.want)
@@ -112,7 +113,62 @@ func TestRejects(t *testing.T) {
 	}
 }
 
+func TestJournald(t *testing.T) {
+	entry := func(exe, msg string) string {
+		return `{"__REALTIME_TIMESTAMP":"1798149481123456","_HOSTNAME":"web1","SYSLOG_IDENTIFIER":"sshd","_EXE":"` + exe + `","_PID":"812","_UID":"0","PRIORITY":"6","MESSAGE":` + msg + `}`
+	}
+	const accepted = `"Accepted password for root from 1.2.3.4 port 5 ssh2"`
+	for _, exe := range []string{"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/sbin/sshd (deleted)", ""} {
+		ev := mustParse(t, "journald", entry(exe, accepted))
+		wantFields(t, ev, map[string]any{"user": "root", "src_ip": "1.2.3.4", "outcome": "success", "pid": int64(812), "claimed_process": nil})
+		if ev.Host != "web1" || ev.Source.Service != "sshd" || ev.Time.UnixMicro() != 1798149481123456 {
+			t.Errorf("%q: envelope %+v", exe, ev)
+		}
+	}
+	// What "logger -t sshd" and a program named sshd in a user's directory look like.
+	for _, exe := range []string{"/usr/bin/logger", "/tmp/sshd", "/usr/../tmp/sshd", "/usr/bin/python3.13"} {
+		ev := mustParse(t, "journald", entry(exe, accepted))
+		wantFields(t, ev, map[string]any{"claimed_process": "sshd", "user": nil, "outcome": nil})
+		if ev.Source.Service == "sshd" {
+			t.Errorf("%s was believed to be sshd", exe)
+		}
+	}
+	if ev := mustParse(t, "journald", entry("/usr/sbin/sshd", "[104,105,255]")); ev.Message != "hi\uFFFD" {
+		t.Errorf("binary message = %q", ev.Message)
+	}
+}
+
+func TestAuditd(t *testing.T) {
+	ev := mustParse(t, "auditd", `node=web1 type=EXECVE msg=audit(1798149481.123:456): argc=3 a0="cat" a1="1234" a2=2F746D702F612062`)
+	wantFields(t, ev, map[string]any{"type": "EXECVE", "audit_id": "456", "a1": "1234", "a2": "/tmp/a b", "CommandLine": "cat 1234 /tmp/a b"})
+	if ev.Host != "web1" || ev.Time.UnixMilli() != 1798149481123 || ev.Source.Service != "auditd" {
+		t.Errorf("envelope: %+v", ev)
+	}
+	// System call arguments are numbers in hex, not text.
+	ev = mustParse(t, "auditd", "type=SYSCALL msg=audit(1798149481.123:456): arch=c000003e syscall=59 success=yes a0=7466 comm=\"cat\" exe=\"/usr/bin/cat\" key=(null)\x1dARCH=x86_64 AUID=\"ayse\" UID=\"root\"")
+	wantFields(t, ev, map[string]any{"a0": "7466", "exe": "/usr/bin/cat", "user": "ayse", "UID": "root", "outcome": "success"})
+	ev = mustParse(t, "auditd", `type=USER_LOGIN msg=audit(1798149481.123:457): pid=1 uid=0 msg='op=login acct="root" exe="/usr/sbin/sshd" hostname=? addr=1.2.3.4 terminal=ssh res=failed'`)
+	wantFields(t, ev, map[string]any{"user": "root", "src_ip": "1.2.3.4", "outcome": "failure", "op": "login"})
+	// Program supplied text cannot replace what the kernel wrote.
+	ev = mustParse(t, "auditd", `type=USER_CMD msg=audit(1798149481.123:458): uid=1000 msg='uid=0 type=X res=success'`)
+	wantFields(t, ev, map[string]any{"uid": "1000", "type": "USER_CMD"})
+}
+
+func TestCloudTrail(t *testing.T) {
+	ev := mustParse(t, "cloudtrail", `{"eventTime":"2026-12-24T21:58:01Z","eventSource":"signin.amazonaws.com","eventName":"ConsoleLogin","sourceIPAddress":"1.2.3.4","recipientAccountId":"111122223333","userIdentity":{"type":"IAMUser","userName":"ayse"},"responseElements":{"ConsoleLogin":"Failure"}}`)
+	wantFields(t, ev, map[string]any{"user": "ayse", "src_ip": "1.2.3.4", "outcome": "failure", "action": "ConsoleLogin"})
+	if ev.Host != "aws:111122223333" || ev.Source.Product != "aws" || ev.Message != "ConsoleLogin by ayse from 1.2.3.4" {
+		t.Errorf("envelope: %+v", ev)
+	}
+	ev = mustParse(t, "cloudtrail", `{"eventTime":"2026-12-24T21:58:01Z","eventSource":"s3.amazonaws.com","eventName":"GetObject","sourceIPAddress":"config.amazonaws.com","userIdentity":{"type":"AWSService"}}`)
+	wantFields(t, ev, map[string]any{"src_ip": nil, "outcome": "success"})
+}
+
 func FuzzLine(f *testing.F) {
+	f.Add("journald", `{"__REALTIME_TIMESTAMP":"1798149481123456","SYSLOG_IDENTIFIER":"sudo","_EXE":"/usr/bin/sudo","MESSAGE":[104,105]}`)
+	f.Add("auditd", `node=h type=USER_CMD msg=audit(1798149481.123:458): uid=1000 msg='cmd=2F62696E res=success'`)
+	f.Add("auditd", `type=EXECVE msg=audit(1798149481.123:456): argc=2 a0="cat" a1=2F746D70`)
+	f.Add("cloudtrail", `{"eventTime":"2026-12-24T21:58:01Z","eventSource":"iam.amazonaws.com","eventName":"X"}`)
 	f.Add("syslog", "Dec 24 21:58:01 web1 sshd[812]: Failed password for root from 1.2.3.4 port 1 ssh2")
 	f.Add("nginx", `1.1.1.1 - - [24/Dec/2026:21:00:00 +0300] "GET /%25 HTTP/1.1" 200 12 "-" "x"`)
 	f.Add("json", `{"a":{"b":[1,{"c":null}]}}`)

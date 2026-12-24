@@ -30,7 +30,7 @@ func event1(t testing.TB, l simulate.Line, now time.Time) *event.Event {
 }
 
 // Every bundled rule that can alert must fire on the simulated intrusion. The rules about
-// Nazar itself need the server and are covered by the api tests.
+// Nazar itself need the server: see TestNazarDetectsAttacksOnItself in the api package.
 func TestAttackCoversEveryRule(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)

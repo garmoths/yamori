@@ -28,7 +28,10 @@ var (
 // Func parses one line. now anchors formats that omit the year.
 type Func func(line string, now time.Time) (*event.Event, error)
 
-var formats = map[string]Func{"json": JSON, "syslog": Syslog, "nginx": Nginx}
+var formats = map[string]Func{"json": JSON, "syslog": Syslog, "nginx": Nginx, "journald": Journald, "auditd": Auditd, "cloudtrail": CloudTrail}
+
+// Names lists the formats for help texts.
+const Names = "syslog, journald, auditd, nginx, cloudtrail or json"
 
 // Lookup returns the parser for a format name.
 func Lookup(format string) (Func, bool) { f, ok := formats[format]; return f, ok }

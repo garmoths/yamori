@@ -96,7 +96,7 @@ func New(cfg Config, st *store.Store) *Server {
 
 	// Rejects cross-site state changes using Sec-Fetch-Site and Origin; together with
 	// SameSite=Strict cookies this covers CSRF without tokens.
-	s.handler = headers(http.NewCrossOriginProtection().Handler(mux))
+	s.handler = headers(http.NewCrossOriginProtection().Handler(mux), cfg.SecureCookies)
 	return s
 }
 
@@ -117,11 +117,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
 // Shutdown ends live streams so that http.Server.Shutdown can finish.
 func (s *Server) Shutdown() { s.hub.close() }
 
-func headers(next http.Handler) http.Handler {
+func headers(next http.Handler, secure bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
+		if secure {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")

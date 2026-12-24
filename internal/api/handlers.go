@@ -37,7 +37,7 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 	}
 	format := r.URL.Query().Get("format")
 	if _, ok := parse.Lookup(format); !ok {
-		return fail(http.StatusBadRequest, "format must be json, syslog or nginx")
+		return fail(http.StatusBadRequest, "format must be "+parse.Names)
 	}
 	var src io.Reader = http.MaxBytesReader(w, r.Body, maxIngest)
 	if r.Header.Get("Content-Encoding") == "gzip" {
@@ -84,6 +84,9 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 			ev = rawEvent(line, format, err, now)
 		} else if strings.EqualFold(strings.TrimSpace(ev.Source.Product), "nazar") {
 			ev.Source.Product = "external" // only the server itself may report as nazar
+		}
+		if ev.Host == "" { // web server and audit logs do not name their machine
+			ev.Host = agent
 		}
 		ev.Fields["agent"] = agent // provenance is set by the server, never by the sender
 		evs = append(evs, ev)
