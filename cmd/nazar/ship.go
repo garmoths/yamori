@@ -27,11 +27,12 @@ func shipLogs(args []string) error {
 	format := f.String("format", "syslog", parse.Names)
 	tokenFile := f.String("token-file", "", "file holding the ingest token (default: NAZAR_TOKEN)")
 	stateDir := f.String("state", "ship-state", "directory that remembers positions")
+	journal := f.Bool("journal", false, "send the systemd journal, alone or in addition to files")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	if f.NArg() == 0 {
-		return errors.New("name at least one log file")
+	if f.NArg() == 0 && !*journal {
+		return errors.New("name at least one log file, or use -journal")
 	}
 	if _, ok := parse.Lookup(*format); !ok {
 		return errors.New("unknown -format")
@@ -57,7 +58,11 @@ func shipLogs(args []string) error {
 	}
 	beat := u.JoinPath("api/v1/heartbeat").String()
 	u = u.JoinPath("api/v1/ingest")
-	u.RawQuery = url.Values{"format": {*format}}.Encode()
+	target := func(format string) string {
+		q := *u
+		q.RawQuery = url.Values{"format": {format}}.Encode()
+		return q.String()
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -65,7 +70,19 @@ func shipLogs(args []string) error {
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	go ship.Heartbeat(ctx, client, beat, token, 30*time.Second)
 	var wg sync.WaitGroup
-	errs := make([]error, f.NArg())
+	errs := make([]error, f.NArg()+1)
+	follow := func(i int, run func(context.Context) error) {
+		wg.Go(func() {
+			if errs[i] = run(ctx); errs[i] != nil {
+				stop()
+			}
+		})
+	}
+	if *journal {
+		j := &ship.Journal{Shipper: ship.Shipper{StateFile: filepath.Join(*stateDir, "journal.json"),
+			URL: target("journald"), Token: token, Client: client, Poll: 500 * time.Millisecond}}
+		follow(f.NArg(), j.Run)
+	}
 	for i, p := range f.Args() {
 		abs, err := filepath.Abs(p)
 		if err != nil {
@@ -73,12 +90,8 @@ func shipLogs(args []string) error {
 		}
 		sum := sha256.Sum256([]byte(abs))
 		s := &ship.Shipper{Path: abs, StateFile: filepath.Join(*stateDir, hex.EncodeToString(sum[:8])+".json"),
-			URL: u.String(), Token: token, Client: client, Poll: 500 * time.Millisecond}
-		wg.Go(func() {
-			if errs[i] = s.Run(ctx); errs[i] != nil {
-				stop()
-			}
-		})
+			URL: target(*format), Token: token, Client: client, Poll: 500 * time.Millisecond}
+		follow(i, s.Run)
 	}
 	wg.Wait()
 	return errors.Join(errs...)

@@ -1,4 +1,4 @@
-// Package ship follows a log file and delivers its lines to a Nazar server.
+// Package ship follows log files or the systemd journal and delivers them to a Nazar server.
 package ship
 
 import (
@@ -43,7 +43,9 @@ type Shipper struct {
 type state struct {
 	Stream string `json:"stream"`
 	Offset int64  `json:"offset"`
-	Head   string `json:"head"` // first bytes of the file, to recognize it after a restart
+	Head   string `json:"head,omitempty"`   // first bytes of the file, to recognize it after a restart
+	Cursor string `json:"cursor,omitempty"` // journal only
+	Since  int64  `json:"since,omitempty"`  // journal only
 }
 
 const headLen = 128
@@ -203,17 +205,20 @@ func (s *Shipper) post(ctx context.Context, body []byte) (time.Duration, error) 
 // begin starts a new stream. It is saved before anything is sent, so that a crash during
 // the first batch does not make its repeat look like a different file.
 func (s *Shipper) begin() error {
+	s.stream, s.offset = newStream(), 0
+	return s.save()
+}
+
+func newStream() string {
 	b := make([]byte, 16)
 	rand.Read(b)
-	s.stream, s.offset = hex.EncodeToString(b), 0
-	return s.save()
+	return hex.EncodeToString(b)
 }
 
 // restore resumes only if the file still starts the way it did, since inode numbers are reused.
 func (s *Shipper) restore() bool {
-	b, err := os.ReadFile(s.StateFile)
-	var st state
-	if err != nil || json.Unmarshal(b, &st) != nil || st.Offset < 0 || st.Stream == "" {
+	st, ok := load(s.StateFile)
+	if !ok {
 		return false
 	}
 	if info, err := s.file.Stat(); err != nil || info.Size() < st.Offset || head(s.file, st.Offset) != st.Head {
@@ -224,16 +229,25 @@ func (s *Shipper) restore() bool {
 }
 
 func (s *Shipper) save() error {
-	b, err := json.Marshal(state{s.stream, s.offset, head(s.file, s.offset)})
+	return store(s.StateFile, state{Stream: s.stream, Offset: s.offset, Head: head(s.file, s.offset)})
+}
+
+func load(path string) (st state, ok bool) {
+	b, err := os.ReadFile(path)
+	return st, err == nil && json.Unmarshal(b, &st) == nil && st.Offset >= 0 && st.Stream != ""
+}
+
+func store(path string, st state) error {
+	b, err := json.Marshal(st)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.StateFile), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := s.StateFile + ".tmp"
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.StateFile) // atomic, so a crash cannot leave half a file
+	return os.Rename(tmp, path) // atomic, so a crash cannot leave half a file
 }

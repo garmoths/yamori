@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Nazar backup
+
+[Timer]
+OnCalendar=*-*-* 03:20
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

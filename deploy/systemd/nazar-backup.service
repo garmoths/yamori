@@ -1,0 +1,10 @@
+# Runs from nazar-backup.timer. A copy on the same disk does not survive the disk: move it elsewhere.
+[Unit]
+Description=Nazar backup
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/mkdir -p -m 700 /var/backups/nazar
+ExecStart=/bin/sh -c 'exec /usr/local/bin/nazar backup -data /var/lib/nazar -to "/var/backups/nazar/$$(date +%%F-%%H%%M%%S)"'
+ExecStartPost=/usr/bin/find /var/backups/nazar -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -r {} +
+UMask=0077

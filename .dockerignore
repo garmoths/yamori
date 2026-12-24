@@ -2,4 +2,5 @@
 bin
 data
 dev
+docs
 *.db*

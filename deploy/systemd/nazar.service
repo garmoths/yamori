@@ -1,0 +1,44 @@
+# sudo cp nazar /usr/local/bin/ && sudo cp nazar.service /etc/systemd/system/
+# Put the certificate and key in /etc/nazar, then: sudo systemctl enable --now nazar
+# The one-time setup code is in the log: journalctl -u nazar
+[Unit]
+Description=Nazar SIEM
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/nazar serve -addr 0.0.0.0:8787 -data /var/lib/nazar \
+  -tls-cert ${CREDENTIALS_DIRECTORY}/cert -tls-key ${CREDENTIALS_DIRECTORY}/key
+ExecReload=/bin/kill -HUP $MAINPID
+LoadCredential=cert:/etc/nazar/cert.pem
+LoadCredential=key:/etc/nazar/key.pem
+DynamicUser=yes
+StateDirectory=nazar
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

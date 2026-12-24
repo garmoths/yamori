@@ -8,8 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
@@ -23,13 +25,14 @@ const usage = `Usage: nazar <command> [flags]
 
   serve          run the server
   demo           run with simulated traffic in a temporary directory
-  ship           follow log files and send them to a server
+  ship           follow log files or the systemd journal and send them to a server
   user add       create an account (the password is read from the terminal or stdin)
   user reset-mfa turn off two-step login for someone who lost the phone
   token add      create an ingest token
   rules check    compile rules and report errors
   backup         copy the database and its keys while the server runs
   audit verify   check the audit log for tampering
+  health         exit with 0 if a server answers, for container health checks
 
 Run "nazar <command> -h" for flags.`
 
@@ -59,11 +62,30 @@ func run(args []string) error {
 		return rulesCheck(args[2:])
 	case len(args) > 0 && args[0] == "backup":
 		return backup(args[1:])
+	case len(args) > 0 && args[0] == "health":
+		return health(args[1:])
 	case cmd == "audit verify":
 		return auditVerify(args[2:])
 	}
 	fmt.Fprintln(os.Stderr, usage)
 	return errors.New("unknown command")
+}
+
+func health(args []string) error {
+	f := flag.NewFlagSet("health", flag.ContinueOnError)
+	url := f.String("url", "http://127.0.0.1:8787", "server address")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	res, err := (&http.Client{Timeout: 2 * time.Second}).Get(strings.TrimSuffix(*url, "/") + "/healthz")
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return errors.New("server answered " + res.Status)
+	}
+	return nil
 }
 
 func flags(name string) (*flag.FlagSet, *string) {

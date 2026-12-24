@@ -25,7 +25,7 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/nazar ship -url ${address} -token-file \${CREDENTIALS_DIRECTORY}/token -state /var/lib/nazar-agent ${args}
 LoadCredential=token:/etc/nazar/token
 DynamicUser=yes
-SupplementaryGroups=adm systemd-journal
+${args === '-journal' ? 'SupplementaryGroups=systemd-journal' : '# Log files belong to different users on different systems, so the agent may read any file but write none.\nAmbientCapabilities=CAP_DAC_READ_SEARCH\nCapabilityBoundingSet=CAP_DAC_READ_SEARCH'}
 StateDirectory=nazar-agent
 Restart=always
 RestartSec=5
