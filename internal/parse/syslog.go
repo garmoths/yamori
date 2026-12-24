@@ -68,6 +68,9 @@ func enrich(ev *event.Event, app string) {
 	case "sudo", "sudo-rs":
 		ev.Source.Service = "sudo"
 		enrichSudo(ev)
+	case "kernel":
+		ev.Source.Service = "kernel"
+		enrichKernel(ev)
 	default:
 		ev.Source.Service = app
 	}

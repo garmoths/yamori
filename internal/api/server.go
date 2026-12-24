@@ -21,6 +21,7 @@ import (
 	"nazar/internal/enrich"
 	"nazar/internal/event"
 	"nazar/internal/pipeline"
+	"nazar/internal/receive"
 	"nazar/internal/ruleset"
 	"nazar/internal/store"
 	"nazar/web"
@@ -58,7 +59,8 @@ type Server struct {
 	listVersion          string
 	requireMFA           atomic.Bool
 	hook                 atomic.Pointer[webhook]
-	life                 context.Context // ends with Shutdown
+	syslog               *receive.Receiver // nil when not listening
+	life                 context.Context   // ends with Shutdown
 	end                  context.CancelFunc
 }
 
@@ -138,6 +140,7 @@ func New(cfg Config, st *store.Store) *Server {
 	route("GET /api/v1/stream", auth.Viewer, s.stream)
 	route("GET /api/v1/audit", auth.Admin, s.audit)
 	route("GET /api/v1/tokens", auth.Admin, s.tokens)
+	route("GET /api/v1/syslog", auth.Admin, s.syslogStatus)
 	route("POST /api/v1/tokens", auth.Admin, s.addToken)
 	route("DELETE /api/v1/tokens/{id}", auth.Admin, s.revokeToken)
 	route("GET /api/v1/users", auth.Admin, s.users)

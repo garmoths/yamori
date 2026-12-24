@@ -17,6 +17,8 @@ const ADVICE = {
   persistence: ['Look for new accounts, scheduled tasks, kernel modules and web shells. Rebuild the server if in doubt.', 'Yeni hesap, zamanlanmış görev, çekirdek modülü ve zararlı web dosyası ara. Emin değilsen sunucuyu baştan kur.'],
   privilege_escalation: ['Assume that the attacker had full control of the server.', 'Saldırganın sunucuda tam yetki aldığını varsay.'],
   defense_evasion: ['Do not trust logs that are only stored on the affected servers.', 'Yalnızca etkilenen sunucuda duran loglara güvenme.'],
+  discovery: ['Check which machines the intruder could reach from there.', 'Saldırganın oradan hangi makinelere ulaşabildiğini kontrol et.'],
+  lateral_movement: ['Search the machines that were tried for successful logins.', 'Denenen makinelerde başarılı giriş olup olmadığına bak.'],
   impact: ['Check that your backups exist and can be restored.', 'Yedeklerin durduğunu ve geri yüklenebildiğini kontrol et.'],
 };
 

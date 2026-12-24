@@ -47,8 +47,9 @@ func TestLinking(t *testing.T) {
 	}
 }
 
-// The simulated intrusion has three strands with nothing in common in the logs: a web scan,
-// an SSH break-in and an infected workstation. Each should read as one story.
+// The simulated intrusion has four strands with nothing in common in the logs: a web scan,
+// an SSH break-in, an infected workstation and a scan of the inner network. The last one was
+// started from web-1, but the firewall only knows an address. Each should read as one story.
 func TestSimulatedIntrusion(t *testing.T) {
 	e, err := sigma.LoadFS(rules.Files)
 	if err != nil {
@@ -70,18 +71,18 @@ func TestSimulatedIntrusion(t *testing.T) {
 		all = append(all, a)
 	}
 	got := incident.Group(all)
-	if len(got) != 3 {
+	if len(got) != 4 {
 		for _, in := range got {
 			t.Logf("%v %v %v: %d alerts", in.Addresses, in.Accounts, in.Hosts, len(in.Alerts))
 		}
-		t.Fatalf("%d incidents, want 3", len(got))
+		t.Fatalf("%d incidents, want 4", len(got))
 	}
 	i := slices.IndexFunc(got, func(in incident.Incident) bool { return slices.Contains(in.Accounts, "backup") })
 	if i < 0 {
 		t.Fatal("no incident for the stolen account")
 	}
 	in := got[i]
-	if in.Level != "critical" || !slices.Contains(in.Hosts, "web-1") || !slices.Contains(in.Hosts, "db-1") || len(in.Addresses) != 1 {
+	if in.Level != "critical" || !slices.Contains(in.Hosts, "web-1") || !slices.Contains(in.Hosts, "db-1") || !slices.Contains(in.Hosts, "fw-1") || len(in.Addresses) != 1 {
 		t.Errorf("incomplete story: %s %v %v", in.Level, in.Hosts, in.Addresses)
 	}
 	for _, s := range []string{"credential_access", "initial_access", "privilege_escalation", "persistence", "defense_evasion"} {

@@ -10,6 +10,7 @@ import (
 
 	"nazar/internal/auth"
 	"nazar/internal/event"
+	"nazar/internal/receive"
 	"nazar/internal/store"
 )
 
@@ -84,4 +85,15 @@ func (s *Server) reportSilent(ctx context.Context, started time.Time, limit time
 		}
 	}
 	return nil
+}
+
+// UseSyslog shows the receiver's devices in the interface. It must be called before serving.
+func (s *Server) UseSyslog(r *receive.Receiver) { s.syslog = r }
+
+func (s *Server) syslogStatus(w http.ResponseWriter, _ *http.Request, _ store.User) error {
+	out := map[string]any{"addresses": []string{}, "senders": []receive.Sender{}, "lost": 0}
+	if s.syslog != nil {
+		out = map[string]any{"addresses": s.syslog.Addrs(), "senders": s.syslog.Senders(), "lost": s.syslog.Lost()}
+	}
+	return reply(w, http.StatusOK, out)
 }

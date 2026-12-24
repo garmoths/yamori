@@ -39,7 +39,7 @@ func Journald(line string, _ time.Time) (*event.Event, error) {
 		app = str("_COMM")
 	}
 	exe := strings.TrimSuffix(str("_EXE"), " (deleted)") // still running after an upgrade
-	if impostor(app, exe) {
+	if app == "kernel" && str("_TRANSPORT") != "kernel" || impostor(app, exe) {
 		ev.Fields["claimed_process"] = app
 		app = exe // the full path, since the name alone may be copied too
 	}

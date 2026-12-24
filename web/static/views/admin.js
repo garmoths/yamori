@@ -12,6 +12,7 @@ const KINDS = {
   auditd: ['Linux auditing', 'Every program that is started, if auditd is set up.', '-format auditd /var/log/audit/audit.log'],
   syslog: ['syslog file', 'For systems without systemd.', '-format syslog /var/log/auth.log'],
   cloudtrail: ['AWS CloudTrail', 'Events exported as one JSON object per line.', '-format cloudtrail /var/spool/nazar/cloudtrail.json'],
+  network: ['Firewall log file', 'Messages of network devices that another syslog server collects.', '-format network /var/log/firewall.log'],
   json: ['Own application', 'One JSON object per line, or send it over HTTP.', '-format json /var/log/app.json'],
 };
 
@@ -74,8 +75,17 @@ function addSource(done) {
   choose(); name.focus();
 }
 
+// Devices that cannot run the agent and send syslog over the network.
+function devices({ addresses, senders, lost }) {
+  if (!addresses.length) return [h('p', { class: 'pad' }, t('Firewalls, routers and switches cannot run the agent. Start the server with these options and point their syslog output at it:')), h('div', { class: 'pad' }, h('pre', { class: 'mono code' }, 'nazar serve … -syslog-addr 0.0.0.0:5514 -syslog-allow 10.0.5.0/24'))];
+  return [h('p', { class: 'pad dim' }, `${t('Listening on')} ${addresses.join(', ')}`), lost > 0 && h('p', { class: 'pad warn' }, `${count(lost)} ${t('messages were lost because they arrived too fast.')}`),
+    senders.length ? table(['Address', 'Name', 'Status', 'Messages', 'Last log line'], senders.map((d) => h('tr', {}, h('td', { class: 'mono' }, d.address), h('td', { class: 'mono' }, d.host || '–'),
+      h('td', {}, h('span', { class: 'state' }, h('i', { class: `dot bg-${d.allowed ? 'good' : 'critical'}` }), t(d.allowed ? 'Sending' : 'Refused, not in -syslog-allow'))), h('td', { class: 'num' }, count(d.messages)),
+      h('td', { class: 'num' }, d.allowed ? h('a', { href: `#/search?${new URLSearchParams({ q: `agent:"syslog/${d.address}"` })}` }, ago(d.last)) : ago(d.last))))) : h('p', { class: 'pad' }, t('No device has sent anything since the server started.'))];
+}
+
 export function sources({ params }) {
-  const box = h('div', { class: 'panel' }, loading());
+  const box = h('div', { class: 'panel' }, loading()), net = h('div', {}, loading());
   const load = async () => {
     try {
       const { tokens } = await api('/tokens');
@@ -88,10 +98,12 @@ export function sources({ params }) {
       old.length > 0 && h('p', { class: 'dim pad' }, `${t('Revoked')}: ${old.map((k) => k.name).join(', ')}`));
     } catch (e) { fill(box, problem(e)); }
   };
-  load();
-  const timer = setInterval(load, 15000);
+  const loadNet = async () => { try { fill(net, devices(await api('/syslog'))); } catch (e) { fill(net, problem(e)); } };
+  const both = () => { load(); loadNet(); };
+  both();
+  const timer = setInterval(both, 15000);
   if (params.get('add')) queueMicrotask(() => { history.replaceState(null, '', '#/sources'); addSource(load); });
-  return { el: [page(t('Log sources'), t('Machines and programs that send logs to Nazar.'), button(t('Add a log source'), { class: 'primary', onclick: () => addSource(load) }, 'plus')), box], close: () => clearInterval(timer) };
+  return { el: [page(t('Log sources'), t('Machines and programs that send logs to Nazar.'), button(t('Add a log source'), { class: 'primary', onclick: () => addSource(load) }, 'plus')), box, panel(t('Network devices'), null, net)], close: () => clearInterval(timer) };
 }
 
 const ROLES = { viewer: ['Viewer', 'sees everything, changes nothing'], analyst: ['Analyst', 'also works on alerts and mutes'], admin: ['Administrator', 'also manages rules, sources and users'] };

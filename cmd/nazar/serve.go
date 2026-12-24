@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"nazar/internal/notify"
 	"nazar/internal/parse"
 	"nazar/internal/pipeline"
+	"nazar/internal/receive"
 	"nazar/internal/ruleset"
 	"nazar/internal/simulate"
 	"nazar/internal/store"
@@ -32,6 +34,7 @@ type options struct {
 	addr, data, rules, cert, key, proxies string
 	webhookFile, webhookLevel             string
 	metrics, webDir                       string
+	syslog, syslogTLS, syslogAllow        string
 	retention, alertRetention             time.Duration
 	queue                                 int
 	secure                                bool
@@ -53,6 +56,9 @@ func serve(args []string) error {
 	f.DurationVar(&o.retention, "retention", 30*24*time.Hour, "delete events older than this")
 	f.DurationVar(&o.alertRetention, "alert-retention", 365*24*time.Hour, "delete resolved alerts older than this; open ones are kept")
 	f.StringVar(&o.metrics, "metrics-addr", "", "serve Prometheus metrics, without sign-in, on this separate address")
+	f.StringVar(&o.syslog, "syslog-addr", "", "receive syslog from network devices on this address, over UDP and TCP")
+	f.StringVar(&o.syslogTLS, "syslog-tls-addr", "", "receive syslog over TLS on this address, with the certificate of -tls-cert")
+	f.StringVar(&o.syslogAllow, "syslog-allow", "", "comma separated CIDRs that may send syslog; required, because syslog has no sign-in")
 	f.IntVar(&o.queue, "queue", 100_000, "events held in memory before clients are told to retry")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -62,12 +68,13 @@ func serve(args []string) error {
 
 func listen(o options) error {
 	cfg := api.Config{SecureCookies: o.secure || o.cert != "", WebDir: o.webDir}
-	for _, p := range strings.FieldsFunc(o.proxies, func(r rune) bool { return r == ',' || r == ' ' }) {
-		pre, err := netip.ParsePrefix(p)
-		if err != nil {
-			return err
-		}
-		cfg.TrustedProxies = append(cfg.TrustedProxies, pre)
+	var err error
+	if cfg.TrustedProxies, err = prefixes(o.proxies); err != nil {
+		return err
+	}
+	rcv, err := syslogConfig(o)
+	if err != nil {
+		return err
 	}
 	if host, _, err := net.SplitHostPort(o.addr); err != nil {
 		return err
@@ -105,6 +112,16 @@ func listen(o options) error {
 	defer pipe.Close() // runs before st.Close, so queued events are stored
 	if err := srv.Attach(pipe, manager); err != nil {
 		return err
+	}
+
+	if rcv.Addr != "" || rcv.TLSAddr != "" {
+		r, err := receive.Listen(rcv, func(evs []*event.Event) error { _, err := pipe.Submit(evs); return err })
+		if err != nil {
+			return fmt.Errorf("syslog: %w", err)
+		}
+		defer r.Close() // before the pipeline closes, so received messages are stored
+		srv.UseSyslog(r)
+		slog.Info("receiving syslog", "addrs", r.Addrs())
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -161,6 +178,41 @@ func listen(o options) error {
 	return hs.Shutdown(end)
 }
 
+func prefixes(list string) (out []netip.Prefix, err error) {
+	for _, p := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' }) {
+		pre, err := netip.ParsePrefix(p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, pre)
+	}
+	return out, nil
+}
+
+func syslogConfig(o options) (c receive.Config, err error) {
+	c = receive.Config{Addr: o.syslog, TLSAddr: o.syslogTLS}
+	if c.Addr == "" && c.TLSAddr == "" {
+		return c, nil
+	}
+	if c.Allow, err = prefixes(o.syslogAllow); err != nil {
+		return c, err
+	}
+	if len(c.Allow) == 0 {
+		return c, errors.New("syslog has no sign-in: name the networks of your devices with -syslog-allow, for example 10.0.5.0/24")
+	}
+	if c.TLSAddr != "" {
+		if o.cert == "" {
+			return c, errors.New("-syslog-tls-addr needs -tls-cert and -tls-key")
+		}
+		pair, err := tls.LoadX509KeyPair(o.cert, o.key)
+		if err != nil {
+			return c, err
+		}
+		c.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+	}
+	return c, nil
+}
+
 // reload swaps in new rules on SIGHUP and keeps the old ones if any file is invalid.
 func reload(ctx context.Context, m *ruleset.Manager) {
 	hup := make(chan os.Signal, 1)
@@ -204,6 +256,7 @@ func retain(ctx context.Context, st *store.Store, keep, keepAlerts time.Duration
 func demo(args []string) error {
 	f := flag.NewFlagSet("demo", flag.ContinueOnError)
 	addr := f.String("addr", "127.0.0.1:8787", "listen address")
+	syslog := f.String("syslog-addr", "", "also receive syslog from this machine, for example on 127.0.0.1:5514")
 	webDir := f.String("web", "", "serve the interface from this directory instead of the built-in copy (for development)")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -231,7 +284,7 @@ func demo(args []string) error {
 	if err != nil {
 		return err
 	}
-	return listen(options{addr: *addr, webDir: *webDir, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
+	return listen(options{addr: *addr, syslog: *syslog, syslogAllow: "127.0.0.0/8", webDir: *webDir, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
 }
 
 func traffic(ctx context.Context, p *pipeline.Pipeline) {

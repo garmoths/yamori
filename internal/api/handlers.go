@@ -76,9 +76,8 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 			continue
 		}
 		if err != nil {
-			// Keep what cannot be parsed: dropping it would give attackers a way to hide.
 			unparsed++
-			ev = rawEvent(line, format, err, now)
+			ev = parse.Raw(string(line), format, err, now)
 		} else if strings.EqualFold(strings.TrimSpace(ev.Source.Product), "nazar") {
 			ev.Source.Product = "external" // only the server itself may report as nazar
 		}
@@ -140,13 +139,6 @@ func (s *Server) source(r *http.Request, tok string) (pipeline.Source, int64, er
 		return pipeline.Source{}, 0, fail(http.StatusBadRequest, "invalid stream position")
 	}
 	return pipeline.Source{Stream: auth.HashToken(tok + "|" + stream)}, start, nil
-}
-
-func rawEvent(line []byte, format string, err error, now time.Time) *event.Event {
-	msg := strings.ToValidUTF8(strings.TrimRight(string(line[:min(len(line), 8<<10)]), "\r\n"), "\uFFFD")
-	return &event.Event{ID: event.NewID(), Time: now.UTC(), Received: now.UTC(), Message: msg,
-		Source: event.LogSource{Product: "nazar", Service: "unparsed"},
-		Fields: map[string]any{"format": format, "parse_error": err.Error(), "length": int64(len(line))}}
 }
 
 // window reads from and to as RFC 3339, defaulting to the last 24 hours.

@@ -12,6 +12,10 @@ func (s *Server) Metrics() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		p := &s.pipe.Stats
+		var lost int64
+		if s.syslog != nil {
+			lost = s.syslog.Lost()
+		}
 		d := s.pipe.Detector()
 		for _, m := range []struct {
 			name, kind, help string
@@ -23,6 +27,7 @@ func (s *Server) Metrics() http.Handler {
 			{"nazar_events_failed_total", "counter", "Events that could not be written.", p.Failed.Load()},
 			{"nazar_alerts_total", "counter", "Alerts raised or updated.", p.Alerts.Load()},
 			{"nazar_correlation_evicted_total", "counter", "Correlation groups dropped because memory limits were reached.", d.Evicted()},
+			{"nazar_syslog_lost_total", "counter", "Received syslog messages that had to be dropped.", lost},
 			{"nazar_queue_events", "gauge", "Events waiting in the queue.", int64(s.pipe.Depth())},
 			{"nazar_rules", "gauge", "Rules and correlations loaded.", int64(len(d.Engine().Rules) + len(d.Engine().Correlations))},
 			{"nazar_uptime_seconds", "gauge", "Seconds since the server started.", int64(time.Since(s.started).Seconds())},

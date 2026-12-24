@@ -1,0 +1,158 @@
+title: Firewall Denied Inside Address
+id: bc9897d7-8904-52a3-ad55-53f53e76c0a4
+name: firewall_deny_inside
+status: stable
+description: Building block for the correlations below.
+level: informational
+logsource:
+  category: firewall
+detection:
+  selection:
+    action: deny
+    src_ip|cidr:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - fc00::/7
+  condition: selection
+---
+title: Firewall Denied Outside Address
+id: 9f5bd967-6c6c-54f5-81e5-85ac0a034fae
+name: firewall_deny_outside
+status: stable
+description: Building block for the correlation below.
+level: informational
+logsource:
+  category: firewall
+detection:
+  selection:
+    action: deny
+  inside:
+    src_ip|cidr:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - fc00::/7
+  condition: selection and not inside
+---
+title: Remote Access From Inside Denied
+id: bcd1048f-84bd-5bc3-bccd-853ce4576fc4
+name: firewall_admin_port
+status: stable
+description: Building block for the correlation below.
+level: informational
+logsource:
+  category: firewall
+detection:
+  selection:
+    action: deny
+    src_ip|cidr:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - fc00::/7
+    dst_port:
+      - 22
+      - 445
+      - 3389
+      - 5985
+      - 5986
+  condition: selection
+---
+title: Port Scan From Inside
+id: e80d6527-d046-5e37-8716-2dcad03b7dcb
+name: firewall_scan_inside
+status: stable
+description: One machine in the network tries many ports of another. This is how an intruder looks for the next target.
+level: high
+tags:
+  - attack.discovery
+  - attack.t1046
+correlation:
+  type: value_count
+  rules:
+    - firewall_deny_inside
+  group-by:
+    - src_ip
+    - dst_ip
+  timespan: 1m
+  condition:
+    field: dst_port
+    gte: 20
+falsepositives:
+  - Vulnerability scanners and network monitoring
+---
+title: Many Machines Tried From Inside
+id: e5b644ed-5976-5a5e-a1f3-bdd576a35ad1
+name: firewall_sweep_inside
+status: stable
+description: One machine in the network tries remote access to many others.
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1021
+correlation:
+  type: value_count
+  rules:
+    - firewall_admin_port
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    field: dst_ip
+    gte: 10
+falsepositives:
+  - Inventory and deployment tools
+---
+title: Port Scan From Outside
+id: cb398439-6c46-5b55-aa02-887de92c4ccc
+name: firewall_scan_outside
+status: stable
+description: Common on every public address. Useful as the first step of a longer story.
+level: low
+tags:
+  - attack.reconnaissance
+  - attack.t1595.001
+correlation:
+  type: value_count
+  rules:
+    - firewall_deny_outside
+  group-by:
+    - src_ip
+  timespan: 1m
+  condition:
+    field: dst_port
+    gte: 20
+---
+title: Network Device Login Failed
+id: 8aef5a7b-3604-5140-9e5e-d0fd019a495a
+name: device_login_failed
+status: stable
+description: Building block for the correlation below.
+level: low
+logsource:
+  category: authentication
+detection:
+  selection:
+    action: login
+    outcome: failure
+  condition: selection
+---
+title: Brute Force Against Network Device
+id: 8b0b3857-da49-5cb1-a382-f73ce7886f73
+name: device_bruteforce
+status: stable
+description: Someone is guessing the administrator password of a firewall or router.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - device_login_failed
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    gte: 8

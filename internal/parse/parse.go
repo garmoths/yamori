@@ -28,13 +28,21 @@ var (
 // Func parses one line. now anchors formats that omit the year.
 type Func func(line string, now time.Time) (*event.Event, error)
 
-var formats = map[string]Func{"json": JSON, "syslog": Syslog, "nginx": Nginx, "journald": Journald, "auditd": Auditd, "cloudtrail": CloudTrail}
+var formats = map[string]Func{"json": JSON, "syslog": Syslog, "nginx": Nginx, "journald": Journald, "auditd": Auditd, "cloudtrail": CloudTrail, "network": Device}
 
 // Names lists the formats for help texts.
-const Names = "syslog, journald, auditd, nginx, cloudtrail or json"
+const Names = "syslog, journald, auditd, nginx, network, cloudtrail or json"
 
 // Lookup returns the parser for a format name.
 func Lookup(format string) (Func, bool) { f, ok := formats[format]; return f, ok }
+
+// Raw keeps a line that could not be parsed: dropping it would give attackers a way to hide.
+func Raw(line, format string, err error, now time.Time) *event.Event {
+	msg := strings.ToValidUTF8(strings.TrimRight(line[:min(len(line), 8<<10)], "\r\n"), "\uFFFD")
+	return &event.Event{ID: event.NewID(), Time: now.UTC(), Received: now.UTC(), Message: msg,
+		Source: event.LogSource{Product: "nazar", Service: "unparsed"},
+		Fields: map[string]any{"format": format, "parse_error": err.Error(), "length": int64(len(line))}}
+}
 
 // Line validates size, parses, and fills in the common envelope.
 func Line(format, line string, now time.Time) (*event.Event, error) {

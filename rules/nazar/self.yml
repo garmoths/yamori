@@ -85,3 +85,20 @@ detection:
 falsepositives:
   - Planned shutdowns
   - Network outages
+---
+title: Syslog Messages Lost
+id: 362b0389-195b-5eda-9ba6-6e03aaf035d7
+name: nazar_syslog_lost
+status: stable
+description: Devices sent messages faster than they could be stored. Someone may be flooding the server to hide an attack.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1562.006
+logsource:
+  product: nazar
+  service: syslog
+detection:
+  selection:
+    outcome: lost
+  condition: selection

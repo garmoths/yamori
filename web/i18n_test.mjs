@@ -20,7 +20,7 @@ test('every fixed text has a Turkish translation', () => {
 });
 
 test('no translation is left over', () => {
-  const rules = ['cloud', 'linux', 'nazar', 'web', 'windows'].flatMap((d) => { const u = new URL(`../rules/${d}/`, import.meta.url); return readdirSync(u).map((f) => readFileSync(new URL(f, u), 'utf8')); }).join('\n');
+  const rules = readdirSync(new URL('../rules/', import.meta.url), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).flatMap((d) => { const u = new URL(`../rules/${d}/`, import.meta.url); return readdirSync(u).map((f) => readFileSync(new URL(f, u), 'utf8')); }).join('\n');
   const go = readdirSync(new URL('../internal/', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.go')).map((f) => readFileSync(new URL(`../internal/${f}`, import.meta.url), 'utf8')).join('\n');
   const all = `${source}\n${rules}\n${go}`.replace(/\s+/g, ' ');
   const left = keys.filter((k) => !all.includes(k) && !/^range /.test(k) && !all.includes(k.toLowerCase().replaceAll(' ', '_')));

@@ -100,7 +100,7 @@ const TECHNIQUES = {
   'T1003.001': 'LSASS memory', 'T1003.008': '/etc/shadow', T1027: 'Obfuscated files', 'T1059.001': 'PowerShell', 'T1059.004': 'Unix shell',
   T1071: 'Known bad contacts', 'T1070.001': 'Clear Windows logs', 'T1070.002': 'Clear Linux logs', T1078: 'Valid accounts', 'T1078.003': 'Local accounts', 'T1078.004': 'Cloud accounts', T1098: 'Account manipulation', 'T1098.003': 'Cloud roles', 'T1562.006': 'Block log sources', T1110: 'Brute force',
   'T1110.001': 'Password guessing', 'T1110.003': 'Password spraying', 'T1136.001': 'Create local account', T1190: 'Exploit public app',
-  'T1204.002': 'Malicious file', T1490: 'Inhibit recovery', 'T1505.003': 'Web shell', 'T1547.006': 'Kernel modules', 'T1548.003': 'Sudo abuse', T1562: 'Impair defenses',
+  'T1204.002': 'Malicious file', T1490: 'Inhibit recovery', T1046: 'Network scanning', T1021: 'Remote services', 'T1595.001': 'Scanning addresses', 'T1505.003': 'Web shell', 'T1547.006': 'Kernel modules', 'T1548.003': 'Sudo abuse', T1562: 'Impair defenses',
   'T1562.001': 'Disable security tools', 'T1562.008': 'Disable cloud logs', 'T1562.012': 'Disable Linux auditing', 'T1565.001': 'Stored data manipulation', T1036: 'Masquerading',
   'T1595.002': 'Vulnerability scanning', 'T1595.003': 'Wordlist scanning',
 };

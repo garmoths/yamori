@@ -3,5 +3,5 @@ package rules
 
 import "embed"
 
-//go:embed cloud linux nazar web windows
+//go:embed cloud linux nazar network web windows
 var Files embed.FS
