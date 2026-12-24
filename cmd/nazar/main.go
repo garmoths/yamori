@@ -25,6 +25,7 @@ const usage = `Usage: nazar <command> [flags]
   demo           run with simulated traffic in a temporary directory
   ship           follow log files and send them to a server
   user add       create an account (the password is read from the terminal or stdin)
+  user reset-mfa turn off two-step login for someone who lost the phone
   token add      create an ingest token
   rules check    compile rules and report errors
   audit verify   check the audit log for tampering
@@ -49,6 +50,8 @@ func run(args []string) error {
 		return shipLogs(args[1:])
 	case cmd == "user add":
 		return userAdd(args[2:])
+	case cmd == "user reset-mfa":
+		return userResetMFA(args[2:])
 	case cmd == "token add":
 		return tokenAdd(args[2:])
 	case cmd == "rules check":
@@ -92,6 +95,25 @@ func userAdd(args []string) error {
 		return err
 	}
 	return st.Audit(ctx, "cli", "user.create", *name, *role, "")
+}
+
+func userResetMFA(args []string) error {
+	f, data := flags("user reset-mfa")
+	name := f.String("name", "", "user name")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	st, err := store.Open(*data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := context.Background()
+	u, err := st.UserByName(ctx, *name)
+	if err != nil {
+		return err
+	}
+	return errors.Join(st.ClearMFA(ctx, u.ID), st.Audit(ctx, "cli", "mfa.reset", u.Name, "", ""))
 }
 
 // readPassword never takes the password as a flag, where other users could see it in ps.

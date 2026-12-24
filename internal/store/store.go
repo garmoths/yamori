@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS users (
 	password TEXT NOT NULL,
 	role TEXT NOT NULL CHECK (role IN ('viewer','analyst','admin')),
 	disabled INTEGER NOT NULL DEFAULT 0,
-	created INTEGER NOT NULL
+	created INTEGER NOT NULL,
+	totp TEXT NOT NULL DEFAULT '',
+	totp_step INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
 	hash TEXT PRIMARY KEY,
@@ -94,10 +96,11 @@ CREATE TABLE IF NOT EXISTS audit (
 // Store uses one writer connection and a pool of read-only ones, which matches SQLite's
 // single-writer model and keeps searches from blocking ingestion.
 type Store struct {
-	w, r     *sql.DB
-	mutes    muteCache
-	auditMu  sync.Mutex
-	auditKey []byte
+	w, r      *sql.DB
+	mutes     muteCache
+	auditMu   sync.Mutex
+	auditKey  []byte
+	secretKey []byte
 }
 
 // Open creates the data directory if needed and opens the database inside it.
@@ -113,6 +116,10 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("audit key: %w", err)
 	}
+	secretKey, err := loadKey(filepath.Join(dir, "secret.key"))
+	if err != nil {
+		return nil, fmt.Errorf("secret key: %w", err)
+	}
 	file := filepath.Join(dir, "nazar.db")
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600) // logs are sensitive: owner only
 	if err != nil {
@@ -123,7 +130,7 @@ func Open(dir string) (*Store, error) {
 		return sql.Open("sqlite", (&url.URL{Scheme: "file", Path: file}).String()+
 			"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"+extra)
 	}
-	s := &Store{auditKey: key}
+	s := &Store{auditKey: key, secretKey: secretKey}
 	if s.w, err = open("&_pragma=journal_mode(WAL)&_txlock=immediate"); err != nil {
 		return nil, err
 	}
@@ -150,13 +157,14 @@ func Open(dir string) (*Store, error) {
 
 // upgrade adds columns that databases from earlier versions lack.
 func upgrade(db *sql.DB) error {
-	for _, col := range []string{"heartbeat", "silent"} {
+	for _, c := range [][3]string{{"tokens", "heartbeat", "INTEGER NOT NULL DEFAULT 0"}, {"tokens", "silent", "INTEGER NOT NULL DEFAULT 0"},
+		{"users", "totp", "TEXT NOT NULL DEFAULT ''"}, {"users", "totp_step", "INTEGER NOT NULL DEFAULT 0"}} {
 		var n int
-		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tokens') WHERE name=?`, col).Scan(&n); err != nil {
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, c[0], c[1]).Scan(&n); err != nil {
 			return err
 		}
 		if n == 0 {
-			if _, err := db.Exec(`ALTER TABLE tokens ADD COLUMN ` + col + ` INTEGER NOT NULL DEFAULT 0`); err != nil {
+			if _, err := db.Exec(`ALTER TABLE ` + c[0] + ` ADD COLUMN ` + c[1] + ` ` + c[2]); err != nil {
 				return err
 			}
 		}

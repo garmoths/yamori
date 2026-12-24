@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -223,7 +224,9 @@ func TestUpgradeFromEarlierVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`CREATE TABLE tokens (id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
-		INSERT INTO tokens(name,hash,created) VALUES('old','h',1)`); err != nil {
+		INSERT INTO tokens(name,hash,created) VALUES('old','h',1);
+		CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, password TEXT NOT NULL, role TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+		INSERT INTO users(name,password,role,created) VALUES('ayse','p','admin',1)`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -236,6 +239,42 @@ func TestUpgradeFromEarlierVersion(t *testing.T) {
 		if err != nil || len(ts) != 1 || ts[0].Name != "old" || ts[0].Heartbeat != nil {
 			t.Errorf("tokens = %+v, %v", ts, err)
 		}
+		if u, err := s.UserByName(context.Background(), "ayse"); err != nil || u.MFA || u.Password != "p" {
+			t.Errorf("user = %+v, %v", u, err)
+		}
 		s.Close()
+	}
+}
+
+func TestAuthenticatorSecretIsEncrypted(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	for _, n := range []string{"a", "b"} {
+		if err := s.AddUser(ctx, n, "p", "admin"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, _ := s.UserByName(ctx, "a")
+	if err := s.SetMFA(ctx, a.ID, secret, 7, ""); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = s.UserByName(ctx, "a")
+	if got, err := s.MFASecret(a); err != nil || got != secret || !a.MFA || a.totp == "" || strings.Contains(a.totp, secret) {
+		t.Errorf("secret %q, stored %q, %v", got, a.totp, err)
+	}
+	// Someone who can write to the database cannot give one user another user's secret.
+	b, _ := s.UserByName(ctx, "b")
+	b.totp = a.totp
+	if _, err := s.MFASecret(b); err == nil {
+		t.Error("a secret works for another user")
+	}
+	for _, c := range []struct {
+		step int64
+		want bool
+	}{{7, false}, {6, false}, {8, true}, {8, false}, {9, true}} {
+		if ok, err := s.UseMFAStep(ctx, a.ID, c.step); err != nil || ok != c.want {
+			t.Errorf("step %d: %v %v", c.step, ok, err)
+		}
 	}
 }

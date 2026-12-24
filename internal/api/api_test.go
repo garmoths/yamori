@@ -143,6 +143,8 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"GET", "/api/v1/mutes", "", auth.Viewer}, {"POST", "/api/v1/mutes", `{}`, auth.Analyst}, {"DELETE", "/api/v1/mutes/99", "", auth.Analyst},
 		{"GET", "/api/v1/audit", "", auth.Admin}, {"GET", "/api/v1/tokens", "", auth.Admin}, {"POST", "/api/v1/tokens", `{}`, auth.Admin},
 		{"DELETE", "/api/v1/tokens/99", "", auth.Admin}, {"GET", "/api/v1/users", "", auth.Admin}, {"POST", "/api/v1/users", `{}`, auth.Admin},
+		{"DELETE", "/api/v1/users/99/mfa", "", auth.Admin}, {"POST", "/api/v1/me/password", `{}`, auth.Viewer},
+		{"POST", "/api/v1/me/mfa/new", "", auth.Viewer}, {"POST", "/api/v1/me/mfa", `{}`, auth.Viewer}, {"DELETE", "/api/v1/me/mfa", `{}`, auth.Viewer},
 		{"PUT", "/api/v1/users/99", `{"role":"viewer"}`, auth.Admin},
 	} {
 		for role, cl := range clients {

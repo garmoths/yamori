@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,20 +37,19 @@ type Config struct {
 }
 
 type Server struct {
-	cfg     Config
-	store   *store.Store
-	pipe    *pipeline.Pipeline
-	hub     *hub
-	byIP    *auth.Limiter
-	byUser  *auth.Limiter
-	handler http.Handler
-	started time.Time
+	cfg                  Config
+	store                *store.Store
+	pipe                 *pipeline.Pipeline
+	hub                  *hub
+	byIP, byUser, byCode *auth.Limiter
+	handler              http.Handler
+	started              time.Time
 }
 
 // New wires the routes. Attach must be called before serving.
 func New(cfg Config, st *store.Store) *Server {
 	s := &Server{cfg: cfg, store: st, hub: newHub(), started: time.Now(),
-		byIP: auth.NewLimiter(20, 5*time.Minute), byUser: auth.NewLimiter(10, 5*time.Minute)}
+		byIP: auth.NewLimiter(20, 5*time.Minute), byUser: auth.NewLimiter(10, 5*time.Minute), byCode: auth.NewLimiter(5, 5*time.Minute)}
 	mux := http.NewServeMux()
 	static, err := fs.Sub(web.Files, "static")
 	if err != nil {
@@ -75,6 +75,10 @@ func New(cfg Config, st *store.Store) *Server {
 	}
 	route("POST /api/v1/logout", auth.Viewer, s.logout)
 	route("GET /api/v1/me", auth.Viewer, s.me)
+	route("POST /api/v1/me/password", auth.Viewer, s.changePassword)
+	route("POST /api/v1/me/mfa/new", auth.Viewer, s.newMFA)
+	route("POST /api/v1/me/mfa", auth.Viewer, s.enableMFA)
+	route("DELETE /api/v1/me/mfa", auth.Viewer, s.disableMFA)
 	route("GET /api/v1/stats", auth.Viewer, s.stats)
 	route("GET /api/v1/events", auth.Viewer, s.events)
 	route("GET /api/v1/alerts", auth.Viewer, s.alerts)
@@ -94,6 +98,7 @@ func New(cfg Config, st *store.Store) *Server {
 	route("GET /api/v1/users", auth.Admin, s.users)
 	route("POST /api/v1/users", auth.Admin, s.addUser)
 	route("PUT /api/v1/users/{id}", auth.Admin, s.updateUser)
+	route("DELETE /api/v1/users/{id}/mfa", auth.Admin, s.resetMFA)
 
 	// Rejects cross-site state changes using Sec-Fetch-Site and Origin; together with
 	// SameSite=Strict cookies this covers CSRF without tokens.
@@ -249,7 +254,7 @@ func (s *Server) setCookie(w http.ResponseWriter, value string, maxAge int) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Name, Password string }
+	var in struct{ Name, Password, Code string }
 	if err := body(w, r, &in); err != nil {
 		return err
 	}
@@ -281,6 +286,21 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		return fail(http.StatusUnauthorized, "wrong name or password")
+	}
+	if u.MFA {
+		if in.Code == "" {
+			return reply(w, http.StatusUnauthorized, map[string]any{"error": "enter the code from your authenticator app", "mfa": true})
+		}
+		if ok, err := s.checkCode(r, u, in.Code); err != nil {
+			return err
+		} else if !ok { // the password is right, so it is probably known to someone else
+			s.observeLogin(in.Name, ip, "failure")
+			if err := s.store.Audit(r.Context(), u.Name, "login.failed", "", "wrong code", ip); err != nil {
+				return err
+			}
+			return reply(w, http.StatusUnauthorized, map[string]any{"error": "wrong code", "mfa": true})
+		}
+		s.byCode.Reset(strconv.FormatInt(u.ID, 10))
 	}
 	s.byUser.Reset(ip + "|" + name)
 	s.observeLogin(u.Name, ip, "success")

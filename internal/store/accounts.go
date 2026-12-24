@@ -20,14 +20,17 @@ type User struct {
 	Disabled bool      `json:"disabled"`
 	Created  time.Time `json:"created"`
 	Password string    `json:"-"`
+	MFA      bool      `json:"mfa"`
+	totp     string    // encrypted
 }
 
-const userCols = `id,name,password,role,disabled,created`
+const userCols = `id,name,password,role,disabled,created,totp`
 
 func scanUser(r interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var created int64
-	err := r.Scan(&u.ID, &u.Name, &u.Password, &u.Role, &u.Disabled, &created)
+	err := r.Scan(&u.ID, &u.Name, &u.Password, &u.Role, &u.Disabled, &created, &u.totp)
+	u.MFA = u.totp != ""
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
