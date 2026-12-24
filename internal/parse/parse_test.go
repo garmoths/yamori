@@ -157,7 +157,7 @@ func TestAuditd(t *testing.T) {
 func TestCloudTrail(t *testing.T) {
 	ev := mustParse(t, "cloudtrail", `{"eventTime":"2026-12-24T21:58:01Z","eventSource":"signin.amazonaws.com","eventName":"ConsoleLogin","sourceIPAddress":"1.2.3.4","recipientAccountId":"111122223333","userIdentity":{"type":"IAMUser","userName":"ayse"},"responseElements":{"ConsoleLogin":"Failure"}}`)
 	wantFields(t, ev, map[string]any{"user": "ayse", "src_ip": "1.2.3.4", "outcome": "failure", "action": "ConsoleLogin"})
-	if ev.Host != "aws:111122223333" || ev.Source.Product != "aws" || ev.Message != "ConsoleLogin by ayse from 1.2.3.4" {
+	if ev.Host != "aws:111122223333" || ev.Source.Product != "aws" || ev.Message != "ConsoleLogin by ayse from 1.2.3.4 failed" {
 		t.Errorf("envelope: %+v", ev)
 	}
 	ev = mustParse(t, "cloudtrail", `{"eventTime":"2026-12-24T21:58:01Z","eventSource":"s3.amazonaws.com","eventName":"GetObject","sourceIPAddress":"config.amazonaws.com","userIdentity":{"type":"AWSService"}}`)

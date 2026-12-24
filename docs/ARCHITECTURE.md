@@ -2,7 +2,7 @@
 
 ## Decisions
 
-**One consumer for detection.** Parsing runs in parallel on request goroutines. Detection and storage run on one goroutine, because ordered correlation needs events in order. One core evaluates about 157,000 events/s and the full path to SQLite handles about 22,000, so detection is not the bottleneck.
+**One consumer for detection.** Parsing runs in parallel on request goroutines. Detection and storage run on one goroutine, because ordered correlation needs events in order. One core evaluates about 134,000 events/s and the full path to SQLite handles about 22,000, so detection is not the bottleneck.
 
 **Refuse instead of dropping.** The queue is bounded. When it is full the server answers 429 for the whole batch and the agent retries it. An attacker who floods the system can delay events but cannot make it silently skip them.
 
@@ -13,6 +13,12 @@
 **Bounded state.** Each correlation tracks at most 50,000 groups and evicts the least recently used. A window never stores more entries than the rule's threshold. Someone who rotates source addresses can push out old groups but cannot exhaust memory.
 
 **One alert per attack.** After a correlation fires for a group it stays quiet for one timespan. Repeats of a plain rule on the same address, user and host within ten minutes raise a counter.
+
+**Incidents are computed when read.** Alerts are linked by source address, or by an account on a host, with at most one hour between them. An alert that names only a host joins whatever else happens there. Sharing only a user name is not enough, because `root` exists everywhere. Nothing is stored, so the linking can be improved later and applies to old alerts too. The cost is that one attacker who changes address and account appears as two incidents.
+
+**Mutes hide alerts, not events.** They apply after detection, so correlations still see the muted activity. Each one needs a reason, ends after at most 90 days and counts what it hid.
+
+**Silence is a signal.** Agents send a heartbeat every 30 seconds, because a quiet log file and a stopped agent look the same otherwise. After five minutes without one, an alert is raised once and tied to that server.
 
 **Unknown rule features are errors.** A modifier the engine does not support rejects the rule. Ignoring it would leave a rule that looks active and detects something else.
 
@@ -25,6 +31,9 @@
 | Threat | Defence |
 |---|---|
 | Log injection to fake a source address | sshd parsing anchors to the last `from`, which sshd writes itself. Tested with crafted user names |
+| Forged entries from local users (`logger -t sshd`) | With journald, the program that really wrote the entry is checked. Plain syslog cannot show this |
+| Stopping the agent to hide an attack | Heartbeats, see above |
+| Log content that acts as markup in chat messages or reports | Special characters are neutralized, evidence is fenced. Tested with crafted names |
 | Stored XSS through log content | Text nodes only, strict CSP |
 | SQL injection through search | Values and field names are bound parameters. Fuzzed |
 | ReDoS through rules | Go regular expressions run in linear time |
@@ -45,4 +54,9 @@
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
 - Syslog lines without a time zone are read in the server's time zone.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing.
+- Records of one auditd event are not joined, so an alert on a command does not name the account that ran it.
+- A journald entry without a known program is believed, because journald cannot always look up processes that end quickly.
+- `nazar ship` follows files. With `journalctl` writing to a file, entries logged while it is stopped are missing.
+- The incident list reads the newest 5,000 alerts of the chosen period.
+- The journald, auditd and CloudTrail parsers were tested with samples written from their documentation, not with logs from production systems.
 - One server only. There is no clustering.

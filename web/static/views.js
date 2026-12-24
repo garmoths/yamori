@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { report } from './report.js';
 import { h, fill, api, ago, stamp, clock, hhmm, count, cap, severity, entity, quote, toast, LEVELS } from './lib.js';
 import { activity, bars } from './charts.js';
 
@@ -263,6 +264,22 @@ export function admin({ user }) {
 
 const STAGE_COUNT = 12;
 
+async function download(incident, button) {
+  button.disabled = true;
+  const evidence = new Map();
+  try {
+    const queue = [...incident.alerts];
+    // Four at a time, so a long incident does not flood the server.
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let a = queue.shift(); a; a = queue.shift()) evidence.set(a.id, (await api(`/alerts/${a.id}`)).events);
+    }));
+    const url = URL.createObjectURL(new Blob([report(incident, evidence, (at) => `${new Date(at).getFullYear()}-${stamp(at)}`)], { type: 'text/markdown' }));
+    h('a', { href: url, download: `nazar-${incident.first_seen.slice(0, 10)}-${incident.id.slice(0, 8)}.md` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) { toast(t('Report not created'), e.message); }
+  button.disabled = false;
+}
+
 export function incidents({ params, path, go }) {
   const range = params.get('range') || '24h', box = h('div');
   const opened = new Set(path[1] ? [path[1]] : []);
@@ -278,7 +295,8 @@ export function incidents({ params, path, go }) {
         h('time', { class: 'dim', title: stamp(in_.last_seen) }, ago(in_.last_seen)),
         h('ol', { class: 'stages' }, in_.stages.slice(0, STAGE_COUNT).map((s) => h('li', {}, t(s) === s ? cap(s) : t(s))))),
       h('ol', { class: 'story' }, in_.alerts.map((a) => h('li', {}, h('time', { class: 'mono dim' }, clock(a.first_seen)), severity(a.level, false),
-        h('a', { href: `#/alerts/${a.id}?status=` }, t(a.title)), h('span', { class: 'mono dim' }, [a.entity?.user, a.entity?.host || a.host].filter(Boolean).join('@'))))));
+        h('a', { href: `#/alerts/${a.id}?status=` }, t(a.title)), h('span', { class: 'mono dim' }, [a.entity?.user, a.entity?.host || a.host].filter(Boolean).join('@'))))),
+      h('button', { class: 'btn', onclick: (e) => download(in_, e.target) }, t('Download report')));
     el.addEventListener('toggle', () => { el.open ? opened.add(in_.id) : opened.delete(in_.id); });
     return el;
   };

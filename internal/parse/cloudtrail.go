@@ -34,6 +34,7 @@ func CloudTrail(line string, now time.Time) (*event.Event, error) {
 	f["outcome"] = "success"
 	if first(f, "errorCode", "errorMessage") != "" || first(f, "responseElements.ConsoleLogin") == "Failure" {
 		f["outcome"] = "failure"
+		ev.Message += " failed"
 	}
 	return ev, nil
 }
