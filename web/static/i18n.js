@@ -1,0 +1,37 @@
+// The English text is the key, so a missing translation falls back to readable English.
+const TR = {
+  Overview: 'Genel bakış', Incidents: 'Saldırılar', Alerts: 'Alarmlar', Search: 'Arama', Rules: 'Kurallar', Admin: 'Yönetim',
+  'Go to': 'Git', 'Go to a page or search events': 'Sayfaya git veya olaylarda ara', 'Switch theme': 'Temayı değiştir', 'Sign out': 'Çıkış yap', 'Sign in': 'Giriş yap',
+  Name: 'Ad', Password: 'Şifre', Live: 'Canlı', Connecting: 'Bağlanıyor', Reconnecting: 'Yeniden bağlanıyor', Open: 'Açık', View: 'Göster',
+  Critical: 'Kritik', High: 'Yüksek', Medium: 'Orta', Low: 'Düşük', Informational: 'Bilgi', Investigating: 'İnceleniyor', Resolved: 'Çözüldü', 'False positive': 'Yanlış alarm',
+  Events: 'Olaylar', 'in the last': 'son', From: 'Başlangıç', 'Show as table': 'Tablo olarak göster', 'Latest alerts': 'Son alarmlar', 'All alerts': 'Tüm alarmlar', 'No alerts yet.': 'Henüz alarm yok.',
+  'Alerts by source address': 'Kaynak adrese göre alarmlar', 'Alerts by ATT&CK technique': 'ATT&CK tekniğine göre alarmlar', 'Nothing in this period.': 'Bu aralıkta bir şey yok.',
+  events: 'olay', alerts: 'alarm', now: 'şimdi', 'm ago': ' dk önce', 'h ago': ' sa önce', 'd ago': ' gün önce',
+  Severity: 'Önem', Status: 'Durum', 'Any severity': 'Tüm önemler', 'Any status': 'Tüm durumlar', 'No open alerts match.': 'Eşleşen açık alarm yok.', 'No alerts match.': 'Eşleşen alarm yok.',
+  'Select an alert to see its evidence.': 'Kanıtlarını görmek için bir alarm seç.', Seen: 'Görülme', Technique: 'Teknik', Rule: 'Kural', 'View definition': 'Tanımını gör', Evidence: 'Kanıt',
+  'The events have passed the retention period.': 'Olayların saklama süresi doldu.', 'Search 15 minutes before and after': '15 dakika öncesini ve sonrasını ara', Note: 'Not', 'What did you find?': 'Ne buldun?',
+  'Save note': 'Notu kaydet', 'Note saved': 'Not kaydedildi', 'Status changed': 'Durum değişti', 'Could not save': 'Kaydedilemedi', 'Last change by': 'Son değiştiren:',
+  'Load more': 'Daha fazla', 'No events match. Try a longer time range or fewer terms.': 'Eşleşen olay yok. Aralığı genişlet veya daha az terim kullan.', 'Examples:': 'Örnekler:', 'Add to search': 'Aramaya ekle', Last: 'Son',
+  'Test a rule': 'Kural dene', 'All rules': 'Tüm kurallar', 'Test on last 24 hours': 'Son 24 saatte dene', 'Log source': 'Log kaynağı', correlation: 'korelasyon', 'newest events only': 'yalnızca en yeni olaylar',
+  'Run the rule against stored events to see what it would have caught. No alerts are created.': 'Kuralı kayıtlı olaylarda çalıştırıp neleri yakalayacağını gör. Alarm oluşturulmaz.', 'Nothing matched in the last 24 hours.': 'Son 24 saatte eşleşme yok.', 'events match': 'olay eşleşti',
+  'Ingest tokens': "Gönderim token'ları", Created: 'Oluşturulma', Revoke: 'İptal et', Revoked: 'İptal edildi', 'Server name': 'Sunucu adı', 'Create token': 'Token oluştur', 'Copy token': "Token'ı kopyala", Copied: 'Kopyalandı',
+  'Copy this token now. It is not shown again.': "Token'ı şimdi kopyala. Bir daha gösterilmez.", 'Create a token so that a server can send logs.': 'Bir sunucunun log gönderebilmesi için token oluştur.', 'Agents that use it stop sending logs.': "Bu token'ı kullanan sunucular log gönderemez.",
+  Users: 'Kullanıcılar', Role: 'Yetki', Access: 'Erişim', You: 'Sen', Enable: 'Etkinleştir', Disable: 'Devre dışı bırak', 'Add user': 'Kullanıcı ekle', 'User added': 'Kullanıcı eklendi', 'Password, 12 or more characters': 'Şifre, en az 12 karakter', Viewer: 'İzleyici', Administrator: 'Yönetici', Analyst: 'Analist',
+  'Audit log': 'Denetim kaydı', 'entries verified': 'kayıt doğrulandı', 'Tampering detected:': 'Kayıtlar değiştirilmiş:', Time: 'Zaman', Who: 'Kim', Action: 'İşlem', Target: 'Hedef', Address: 'Adres', 'Not saved': 'Kaydedilmedi',
+  'Search events for': 'Olaylarda ara:', 'No incidents in this period.': 'Bu aralıkta saldırı yok.', 'Related alerts, joined into one story per attacker.': 'İlgili alarmlar, saldırgan başına tek hikâyede birleştirildi.',
+  open: 'açık', handled: 'hepsi ele alındı', on: 'hedef', as: 'hesap', steps: 'adım', 'Time range': 'Zaman aralığı', 'Older alerts are not included.': 'Daha eski alarmlar dahil değil.',
+  reconnaissance: 'Keşif', initial_access: 'İçeri giriş', execution: 'Komut çalıştırma', persistence: 'Kalıcılık', privilege_escalation: 'Yetki yükseltme', defense_evasion: 'İz gizleme', credential_access: 'Şifre çalma',
+  discovery: 'İç keşif', lateral_movement: 'Yayılma', collection: 'Veri toplama', exfiltration: 'Veri sızdırma', impact: 'Zarar verme',
+  'SSH Login Failed': 'SSH girişi başarısız', 'SSH Login Succeeded': 'SSH girişi başarılı', 'Nazar Login Failed': 'Nazar girişi başarısız', 'Unparsed Log Line': 'Okunamayan log satırı', 'Web Page Not Found': 'Sayfa bulunamadı',
+  'SSH Brute Force': 'SSH şifre tahmini (kaba kuvvet)', 'SSH Password Spraying': 'Birçok hesapta SSH şifre denemesi', 'Successful SSH Login After Brute Force': 'Şifre tahmininden sonra SSH girişi başarılı', 'Direct Root Login Over SSH': 'SSH ile doğrudan root girişi',
+  'Sudo Attempt By Unauthorized User': 'Yetkisiz kullanıcı sudo denedi', 'Password Hashes Read Through Sudo': 'Şifre özetleri okundu', 'Shell Escape Through Allowed Sudo Command': 'İzinli sudo komutundan root kabuğu açıldı', 'System Logs Deleted': 'Sistem logları silindi', 'Reverse Shell Command': 'Ters kabuk: saldırgana uzaktan bağlantı açıldı',
+  'Second Account With UID 0 Created': 'Gizli yönetici hesabı oluşturuldu', 'SQL Injection Attempt': 'SQL enjeksiyonu denemesi', 'Path Traversal Attempt': 'Sunucudaki dosyaları okuma denemesi', 'Log4Shell Exploitation Attempt': 'Log4Shell açığını kullanma denemesi', 'Vulnerability Scanner User Agent': 'Açık tarama aracı kullanıldı',
+  'Web Shell In Upload Directory': 'Yükleme klasöründe zararlı dosya çalıştı', 'Web Content Discovery': 'Gizli sayfa taraması', 'Encoded PowerShell Command': 'Gizlenmiş PowerShell komutu', 'LSASS Memory Dump': 'Bellekten Windows şifreleri çalındı', 'Shadow Copies Deleted': 'Yedekler silindi (fidye yazılımı işareti)',
+  'Office Application Started A Shell': 'Office belgesi komut çalıştırdı', 'Windows Security Log Cleared': 'Windows güvenlik kaydı silindi', 'Brute Force Against Nazar': "Nazar'a şifre tahmini saldırısı", 'Many Unparsed Log Lines': 'Çok sayıda okunamayan log satırı',
+};
+
+const saved = localStorage.getItem('lang');
+export const lang = saved || (navigator.language.startsWith('tr') ? 'tr' : 'en');
+document.documentElement.lang = lang;
+export const t = (s) => (lang === 'tr' && Object.hasOwn(TR, s) ? TR[s] : s);
+export function switchLanguage() { localStorage.setItem('lang', lang === 'tr' ? 'en' : 'tr'); location.reload(); }

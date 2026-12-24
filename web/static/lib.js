@@ -1,3 +1,5 @@
+import { t, lang } from './i18n.js';
+
 // Log content is attacker controlled. All text reaches the page through text nodes;
 // nothing in this app uses innerHTML or builds markup from strings.
 const present = (kids) => kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false && k !== '');
@@ -48,13 +50,13 @@ const pad = (n) => String(n).padStart(2, '0');
 export const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 export const hhmm = (t) => clock(t).slice(0, 5);
 export const stamp = (t) => { const d = new Date(t); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock(t)}`; };
-export const count = (n) => n.toLocaleString('en-US');
-export function ago(t) {
-  const s = Math.max(0, (Date.now() - new Date(t)) / 1000);
-  if (s < 60) return 'now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
+export const count = (n) => n.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US');
+export function ago(when) {
+  const s = Math.max(0, (Date.now() - new Date(when)) / 1000);
+  if (s < 60) return t('now');
+  if (s < 3600) return `${Math.floor(s / 60)}${t('m ago')}`;
+  if (s < 86400) return `${Math.floor(s / 3600)}${t('h ago')}`;
+  return `${Math.floor(s / 86400)}${t('d ago')}`;
 }
 
 export const LEVELS = ['informational', 'low', 'medium', 'high', 'critical'];
@@ -64,7 +66,7 @@ export function severity(level, label = true) {
   const n = LEVELS.indexOf(level);
   const bars = [1, 2, 3, 4].map((i) => svg('rect', { x: (i - 1) * 4, y: 12 - i * 3, width: 3, height: i * 3, rx: .5, class: i <= Math.max(1, n) ? 'on' : null }));
   return h('span', { class: `sev sev-${level}` }, svg('svg', { viewBox: '0 0 15 12', 'aria-hidden': 'true' }, bars),
-    h('span', { class: label ? null : 'sr' }, cap(level)));
+    h('span', { class: label ? null : 'sr' }, t(cap(level))));
 }
 
 export const entity = (a) => Object.entries(a.entity || {}).filter(([k]) => k !== 'host' || !a.entity.src_ip).map(([, v]) => v).join('  ') || a.host || '';
