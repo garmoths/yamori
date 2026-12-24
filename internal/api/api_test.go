@@ -138,7 +138,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 		need               auth.Role
 	}{
 		{"GET", "/api/v1/me", "", auth.Viewer}, {"GET", "/api/v1/stats", "", auth.Viewer}, {"GET", "/api/v1/events", "", auth.Viewer},
-		{"GET", "/api/v1/alerts", "", auth.Viewer}, {"GET", "/api/v1/alerts/x", "", auth.Viewer}, {"GET", "/api/v1/rules", "", auth.Viewer},
+		{"GET", "/api/v1/alerts", "", auth.Viewer}, {"GET", "/api/v1/alerts/x", "", auth.Viewer}, {"GET", "/api/v1/rules", "", auth.Viewer}, {"GET", "/api/v1/incidents", "", auth.Viewer},
 		{"PATCH", "/api/v1/alerts/x", `{"status":"open"}`, auth.Analyst}, {"POST", "/api/v1/rules/test", `{}`, auth.Analyst},
 		{"GET", "/api/v1/audit", "", auth.Admin}, {"GET", "/api/v1/tokens", "", auth.Admin}, {"POST", "/api/v1/tokens", `{}`, auth.Admin},
 		{"DELETE", "/api/v1/tokens/99", "", auth.Admin}, {"GET", "/api/v1/users", "", auth.Admin}, {"POST", "/api/v1/users", `{}`, auth.Admin},

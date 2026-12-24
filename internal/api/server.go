@@ -76,6 +76,7 @@ func New(cfg Config, st *store.Store) *Server {
 	route("GET /api/v1/stats", auth.Viewer, s.stats)
 	route("GET /api/v1/events", auth.Viewer, s.events)
 	route("GET /api/v1/alerts", auth.Viewer, s.alerts)
+	route("GET /api/v1/incidents", auth.Viewer, s.incidents)
 	route("GET /api/v1/alerts/{id}", auth.Viewer, s.alert)
 	route("PATCH /api/v1/alerts/{id}", auth.Analyst, s.triage)
 	route("GET /api/v1/rules", auth.Viewer, s.rules)

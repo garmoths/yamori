@@ -16,6 +16,7 @@ import (
 
 	"nazar/internal/auth"
 	"nazar/internal/event"
+	"nazar/internal/incident"
 	"nazar/internal/parse"
 	"nazar/internal/pipeline"
 	"nazar/internal/query"
@@ -212,6 +213,20 @@ func (s *Server) alerts(w http.ResponseWriter, r *http.Request, _ store.User) er
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"alerts": as})
+}
+
+const incidentAlerts = 5000
+
+func (s *Server) incidents(w http.ResponseWriter, r *http.Request, _ store.User) error {
+	from, _, err := window(r)
+	if err != nil {
+		return err
+	}
+	as, err := s.store.AlertsSince(r.Context(), from, incidentAlerts)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"incidents": incident.Group(as), "stages": incident.Stages, "truncated": len(as) == incidentAlerts})
 }
 
 func (s *Server) alert(w http.ResponseWriter, r *http.Request, _ store.User) error {

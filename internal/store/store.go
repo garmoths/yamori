@@ -315,6 +315,24 @@ func (s *Store) Alerts(ctx context.Context, status, level string, limit int) ([]
 	return out, rows.Err()
 }
 
+// AlertsSince returns up to limit of the newest alerts seen at or after a time.
+func (s *Store) AlertsSince(ctx context.Context, from time.Time, limit int) ([]StoredAlert, error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE last_seen>=? ORDER BY last_seen DESC, id LIMIT ?`, from.UnixMicro(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []StoredAlert{}
+	for rows.Next() {
+		a, err := scanAlert(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Alert(ctx context.Context, id string) (StoredAlert, error) {
 	a, err := scanAlert(s.r.QueryRowContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {

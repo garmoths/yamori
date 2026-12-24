@@ -209,6 +209,15 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 	}
 	a := Alert{ID: event.NewID(), RuleID: c.ID, Title: c.Title, Level: c.Level, Kind: "correlation", Tags: c.Tags,
 		Host: ev.Host, Entity: entity, FirstSeen: evidence[0].at, LastSeen: evidence[len(evidence)-1].at, Count: len(evidence)}
+	if c.Type == sigma.Temporal || c.Type == sigma.TemporalOrdered {
+		// The event that completes a sequence names the account and host that matter, for
+		// example who logged in after a brute force. That links the alert to what follows.
+		for _, k := range []string{"user", "host"} {
+			if v, ok := sigma.Field(ev, k); ok && entity[k] == "" && sigma.Text(v) != "" {
+				entity[k] = sigma.Text(v)
+			}
+		}
+	}
 	for _, h := range evidence[max(0, len(evidence)-maxEvidence):] {
 		if !slices.Contains(a.EventIDs, h.id) {
 			a.EventIDs = append(a.EventIDs, h.id)
