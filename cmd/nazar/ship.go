@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"nazar/internal/parse"
+	"nazar/internal/ship"
+)
+
+func shipLogs(args []string) error {
+	f := flag.NewFlagSet("ship", flag.ContinueOnError)
+	server := f.String("url", "http://127.0.0.1:8787", "server address")
+	format := f.String("format", "syslog", "json, syslog or nginx")
+	tokenFile := f.String("token-file", "", "file holding the ingest token (default: NAZAR_TOKEN)")
+	stateDir := f.String("state", "ship-state", "directory that remembers positions")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if f.NArg() == 0 {
+		return errors.New("name at least one log file")
+	}
+	if _, ok := parse.Lookup(*format); !ok {
+		return errors.New("unknown -format")
+	}
+	token := os.Getenv("NAZAR_TOKEN")
+	if *tokenFile != "" {
+		b, err := os.ReadFile(*tokenFile)
+		if err != nil {
+			return err
+		}
+		token = string(b)
+	}
+	if token = strings.TrimSpace(token); token == "" {
+		return errors.New("set NAZAR_TOKEN or -token-file")
+	}
+	u, err := url.Parse(*server)
+	if err != nil || u.Host == "" {
+		return errors.New("invalid -url")
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if local := u.Hostname() == "localhost" || err == nil && ip.IsLoopback(); u.Scheme != "https" && (u.Scheme != "http" || !local) {
+		return errors.New("refusing to send logs and the token without TLS: use an https address")
+	}
+	u = u.JoinPath("api/v1/ingest")
+	u.RawQuery = url.Values{"format": {*format}}.Encode()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// A redirect could carry the token to another host.
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var wg sync.WaitGroup
+	errs := make([]error, f.NArg())
+	for i, p := range f.Args() {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256([]byte(abs))
+		s := &ship.Shipper{Path: abs, StateFile: filepath.Join(*stateDir, hex.EncodeToString(sum[:8])+".json"),
+			URL: u.String(), Token: token, Client: client, Poll: 500 * time.Millisecond}
+		wg.Go(func() {
+			if errs[i] = s.Run(ctx); errs[i] != nil {
+				stop()
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}

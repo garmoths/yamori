@@ -23,6 +23,7 @@ const usage = `Usage: nazar <command> [flags]
 
   serve          run the server
   demo           run with simulated traffic in a temporary directory
+  ship           follow log files and send them to a server
   user add       create an account (the password is read from the terminal or stdin)
   token add      create an ingest token
   rules check    compile rules and report errors
@@ -44,6 +45,8 @@ func run(args []string) error {
 		return serve(args[1:])
 	case len(args) > 0 && args[0] == "demo":
 		return demo(args[1:])
+	case len(args) > 0 && args[0] == "ship":
+		return shipLogs(args[1:])
 	case cmd == "user add":
 		return userAdd(args[2:])
 	case cmd == "token add":

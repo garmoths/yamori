@@ -29,7 +29,12 @@ func TestLimiter(t *testing.T) {
 	now := time.Unix(0, 0)
 	l := NewLimiter(2, time.Minute)
 	l.now = func() time.Time { return now }
-	if !l.Allow("a") || !l.Allow("a") || l.Allow("a") || !l.Allow("b") {
+	for i, want := range []bool{true, true, false} {
+		if got := l.Allow("a"); got != want {
+			t.Errorf("attempt %d allowed = %v", i+1, got)
+		}
+	}
+	if !l.Allow("b") {
 		t.Error("limit is not per key")
 	}
 	now = now.Add(time.Minute)
