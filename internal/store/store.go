@@ -1,0 +1,405 @@
+// Package store persists events, alerts and accounts in SQLite.
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"nazar/internal/detect"
+	"nazar/internal/event"
+	"nazar/internal/query"
+)
+
+var ErrNotFound = errors.New("not found")
+
+const schema = `
+CREATE TABLE IF NOT EXISTS events (
+	seq INTEGER PRIMARY KEY,
+	id TEXT NOT NULL UNIQUE,
+	ts INTEGER NOT NULL,
+	received INTEGER NOT NULL,
+	product TEXT COLLATE NOCASE, service TEXT COLLATE NOCASE, category TEXT COLLATE NOCASE,
+	host TEXT COLLATE NOCASE,
+	message TEXT NOT NULL,
+	fields TEXT NOT NULL,
+	src_ip TEXT COLLATE NOCASE GENERATED ALWAYS AS (json_extract(fields, '$.src_ip')) VIRTUAL,
+	user TEXT COLLATE NOCASE GENERATED ALWAYS AS (json_extract(fields, '$.user')) VIRTUAL
+);
+CREATE INDEX IF NOT EXISTS events_ts ON events(ts, seq);
+CREATE INDEX IF NOT EXISTS events_src ON events(src_ip, ts) WHERE src_ip IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_user ON events(user, ts) WHERE user IS NOT NULL;
+CREATE TABLE IF NOT EXISTS alerts (
+	id TEXT PRIMARY KEY,
+	rule_id TEXT NOT NULL, title TEXT NOT NULL, level TEXT NOT NULL, kind TEXT NOT NULL,
+	tags TEXT NOT NULL, host TEXT NOT NULL, entity TEXT NOT NULL,
+	first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, count INTEGER NOT NULL,
+	event_ids TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS alerts_seen ON alerts(last_seen);
+CREATE TABLE IF NOT EXISTS users (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	password TEXT NOT NULL,
+	role TEXT NOT NULL CHECK (role IN ('viewer','analyst','admin')),
+	disabled INTEGER NOT NULL DEFAULT 0,
+	created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+	hash TEXT PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tokens (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL,
+	hash TEXT NOT NULL UNIQUE,
+	created INTEGER NOT NULL,
+	revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS audit (
+	seq INTEGER PRIMARY KEY,
+	ts INTEGER NOT NULL,
+	actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL, ip TEXT NOT NULL,
+	mac TEXT NOT NULL
+);`
+
+// Store uses one writer connection and a pool of read-only ones, which matches SQLite's
+// single-writer model and keeps searches from blocking ingestion.
+type Store struct {
+	w, r     *sql.DB
+	auditMu  sync.Mutex
+	auditKey []byte
+}
+
+// Open creates the data directory if needed and opens the database inside it.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	key, err := loadKey(filepath.Join(dir, "audit.key"))
+	if err != nil {
+		return nil, fmt.Errorf("audit key: %w", err)
+	}
+	file := filepath.Join(dir, "nazar.db")
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600) // logs are sensitive: owner only
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+	open := func(extra string) (*sql.DB, error) {
+		return sql.Open("sqlite", (&url.URL{Scheme: "file", Path: file}).String()+
+			"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"+extra)
+	}
+	s := &Store{auditKey: key}
+	if s.w, err = open("&_pragma=journal_mode(WAL)&_txlock=immediate"); err != nil {
+		return nil, err
+	}
+	s.w.SetMaxOpenConns(1)
+	if _, err = s.w.Exec(schema); err != nil {
+		s.w.Close()
+		return nil, fmt.Errorf("schema: %w", err)
+	}
+	if s.r, err = open("&_pragma=query_only(1)"); err != nil {
+		s.w.Close()
+		return nil, err
+	}
+	s.r.SetMaxOpenConns(8)
+	return s, nil
+}
+
+func (s *Store) Close() error { return errors.Join(s.r.Close(), s.w.Close()) }
+
+// Save writes a batch of events and alerts in one transaction.
+func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Alert) error {
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ins, err := tx.PrepareContext(ctx, `INSERT INTO events(id,ts,received,product,service,category,host,message,fields) VALUES(?,?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer ins.Close()
+	for _, e := range evs {
+		f, err := json.Marshal(e.Fields)
+		if err != nil {
+			return err
+		}
+		if _, err := ins.ExecContext(ctx, e.ID, e.Time.UnixMicro(), e.Received.UnixMicro(),
+			e.Source.Product, e.Source.Service, e.Source.Category, e.Host, e.Message, string(f)); err != nil {
+			return err
+		}
+	}
+	for _, a := range alerts {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO alerts(id,rule_id,title,level,kind,tags,host,entity,first_seen,last_seen,count,event_ids)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+			first_seen=excluded.first_seen, last_seen=excluded.last_seen, count=excluded.count, event_ids=excluded.event_ids`,
+			a.ID, a.RuleID, a.Title, a.Level, a.Kind, toJSON(a.Tags), a.Host, toJSON(a.Entity),
+			a.FirstSeen.UnixMicro(), a.LastSeen.UnixMicro(), a.Count, toJSON(a.EventIDs)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func toJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// Search describes an event query. Results are newest first.
+type Search struct {
+	Filter   query.Filter
+	From, To time.Time
+	Cursor   string
+	Limit    int
+}
+
+const eventCols = `seq,id,ts,received,product,service,category,host,message,fields`
+
+// Events returns one page and the cursor of the next, empty at the end.
+func (s *Store) Events(ctx context.Context, q Search) ([]*event.Event, string, error) {
+	where, args := timeRange(q.From, q.To)
+	where += " AND " + q.Filter.SQL
+	args = append(args, q.Filter.Args...)
+	if q.Cursor != "" {
+		a, b, ok := strings.Cut(q.Cursor, "_")
+		ts, err1 := strconv.ParseInt(a, 10, 64)
+		seq, err2 := strconv.ParseInt(b, 10, 64)
+		if !ok || err1 != nil || err2 != nil {
+			return nil, "", errors.New("invalid cursor")
+		}
+		where += " AND (ts, seq) < (?, ?)"
+		args = append(args, ts, seq)
+	}
+	rows, err := s.r.QueryContext(ctx, `SELECT `+eventCols+` FROM events WHERE `+where+` ORDER BY ts DESC, seq DESC LIMIT ?`, append(args, q.Limit+1)...)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	out := []*event.Event{}
+	next, last := "", ""
+	for rows.Next() {
+		e, seq, err := scanEvent(rows)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(out) == q.Limit {
+			next = last
+			break
+		}
+		last = fmt.Sprintf("%d_%d", e.Time.UnixMicro(), seq)
+		out = append(out, e)
+	}
+	return out, next, rows.Err()
+}
+
+func timeRange(from, to time.Time) (string, []any) {
+	return "ts >= ? AND ts < ?", []any{from.UnixMicro(), to.UnixMicro()}
+}
+
+func scanEvent(rows interface{ Scan(...any) error }) (*event.Event, int64, error) {
+	var e event.Event
+	var seq, ts, rec int64
+	var fields []byte
+	if err := rows.Scan(&seq, &e.ID, &ts, &rec, &e.Source.Product, &e.Source.Service, &e.Source.Category, &e.Host, &e.Message, &fields); err != nil {
+		return nil, 0, err
+	}
+	e.Time, e.Received = time.UnixMicro(ts).UTC(), time.UnixMicro(rec).UTC()
+	dec := json.NewDecoder(bytes.NewReader(fields))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		return nil, 0, err
+	}
+	var err error
+	e.Fields, err = event.Flatten(m)
+	return &e, seq, err
+}
+
+// EventsByID returns the events that still exist, oldest first.
+func (s *Store) EventsByID(ctx context.Context, ids []string) ([]*event.Event, error) {
+	out := []*event.Event{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.r.QueryContext(ctx, `SELECT `+eventCols+` FROM events WHERE id IN (SELECT value FROM json_each(?)) ORDER BY ts, seq`, toJSON(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, _, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// StoredAlert adds triage state to a detection.
+type StoredAlert struct {
+	detect.Alert
+	Status    string `json:"status"`
+	Note      string `json:"note"`
+	UpdatedBy string `json:"updated_by"`
+}
+
+const alertCols = `id,rule_id,title,level,kind,tags,host,entity,first_seen,last_seen,count,event_ids,status,note,updated_by`
+
+func scanAlert(rows interface{ Scan(...any) error }) (StoredAlert, error) {
+	var a StoredAlert
+	var tags, entity, ids []byte
+	var first, last int64
+	err := rows.Scan(&a.ID, &a.RuleID, &a.Title, &a.Level, &a.Kind, &tags, &a.Host, &entity, &first, &last, &a.Count, &ids, &a.Status, &a.Note, &a.UpdatedBy)
+	if err != nil {
+		return a, err
+	}
+	a.FirstSeen, a.LastSeen = time.UnixMicro(first).UTC(), time.UnixMicro(last).UTC()
+	return a, errors.Join(json.Unmarshal(tags, &a.Tags), json.Unmarshal(entity, &a.Entity), json.Unmarshal(ids, &a.EventIDs))
+}
+
+// Alerts lists alerts, newest first. Empty status or level means any.
+func (s *Store) Alerts(ctx context.Context, status, level string, limit int) ([]StoredAlert, error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE (?1='' OR status=?1) AND (?2='' OR level=?2) ORDER BY last_seen DESC, id LIMIT ?3`, status, level, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []StoredAlert{}
+	for rows.Next() {
+		a, err := scanAlert(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Alert(ctx context.Context, id string) (StoredAlert, error) {
+	a, err := scanAlert(s.r.QueryRowContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return a, err
+}
+
+// AlertStatuses are the allowed triage states.
+var AlertStatuses = []string{"open", "investigating", "resolved", "false_positive"}
+
+func (s *Store) TriageAlert(ctx context.Context, id, status, note, by string) error {
+	return affected(s.w.ExecContext(ctx, `UPDATE alerts SET status=?, note=?, updated_by=? WHERE id=?`, status, note, by, id))
+}
+
+func affected(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Purge deletes events older than the cutoff in small batches so ingestion is not stalled.
+func (s *Store) Purge(ctx context.Context, before time.Time) (int64, error) {
+	var total int64
+	for {
+		res, err := s.w.ExecContext(ctx, `DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE ts < ? LIMIT 5000)`, before.UnixMicro())
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		if total += n; n < 5000 {
+			return total, nil
+		}
+	}
+}
+
+// Count pairs a label with a number of occurrences.
+type Count struct {
+	Key   string `json:"key"`
+	Count int    `json:"count"`
+}
+
+// Stats is the data behind the overview page.
+type Stats struct {
+	Events     int     `json:"events"`
+	Buckets    []int   `json:"buckets"`
+	AlertBins  []int   `json:"alert_buckets"`
+	Open       []Count `json:"open_by_level"`
+	Sources    []Count `json:"top_sources"`
+	Rules      []Count `json:"top_rules"`
+	Techniques []Count `json:"techniques"`
+}
+
+// Stats aggregates activity in [from, to) into n equal time buckets.
+func (s *Store) Stats(ctx context.Context, from, to time.Time, n int) (*Stats, error) {
+	st := &Stats{Buckets: make([]int, n), AlertBins: make([]int, n)}
+	width := max(1, (to.UnixMicro()-from.UnixMicro()+int64(n)-1)/int64(n))
+	lo, hi := from.UnixMicro(), to.UnixMicro()
+	hist := func(dst []int, q string) error {
+		cs, err := s.counts(ctx, q, lo, width, hi)
+		for _, c := range cs {
+			if i, _ := strconv.Atoi(c.Key); i >= 0 && i < n {
+				dst[i] = c.Count
+			}
+		}
+		return err
+	}
+	err := errors.Join(
+		hist(st.Buckets, `SELECT (ts-?1)/?2, COUNT(*) FROM events WHERE ts>=?1 AND ts<?3 GROUP BY 1`),
+		hist(st.AlertBins, `SELECT (last_seen-?1)/?2, COUNT(*) FROM alerts WHERE last_seen>=?1 AND last_seen<?3 GROUP BY 1`))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range st.Buckets {
+		st.Events += c
+	}
+	if st.Open, err = s.counts(ctx, `SELECT level, COUNT(*) FROM alerts WHERE status IN ('open','investigating') GROUP BY 1`); err != nil {
+		return nil, err
+	}
+	if st.Sources, err = s.counts(ctx, `SELECT json_extract(entity,'$.src_ip') k, COUNT(*) FROM alerts WHERE last_seen>=? AND last_seen<? AND k IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8`, lo, hi); err != nil {
+		return nil, err
+	}
+	if st.Rules, err = s.counts(ctx, `SELECT title, COUNT(*) FROM alerts WHERE last_seen>=? AND last_seen<? GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8`, lo, hi); err != nil {
+		return nil, err
+	}
+	st.Techniques, err = s.counts(ctx, `SELECT UPPER(SUBSTR(t.value,8)), COUNT(*) FROM alerts, json_each(alerts.tags) t WHERE last_seen>=? AND last_seen<? AND t.value LIKE 'attack.t%' AND SUBSTR(t.value,9,1) BETWEEN '0' AND '9' GROUP BY 1 ORDER BY 2 DESC, 1`, lo, hi)
+	return st, err
+}
+
+func (s *Store) counts(ctx context.Context, q string, args ...any) ([]Count, error) {
+	rows, err := s.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Count{}
+	for rows.Next() {
+		var c Count
+		if err := rows.Scan(&c.Key, &c.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

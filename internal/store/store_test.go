@@ -1,0 +1,214 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"nazar/internal/detect"
+	"nazar/internal/event"
+	"nazar/internal/query"
+)
+
+var (
+	ctx = context.Background()
+	t0  = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+)
+
+func open(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "data dir?#%20")) // odd path must survive URL building
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func seed(t *testing.T, s *Store) {
+	t.Helper()
+	mk := func(id, host, msg string, f map[string]any) *event.Event {
+		return &event.Event{ID: id, Time: t0, Received: t0, Host: host, Message: msg, Fields: f, Source: event.LogSource{Product: "linux"}}
+	}
+	err := s.Save(ctx, []*event.Event{
+		mk("1", "web1", "login failed 100%", map[string]any{"user": "root", "src_ip": "10.0.0.1", "ok": false, "n": int64(500)}),
+		mk("2", "web2", "login fine", map[string]any{"user": "Bob", "src_ip": "10.0.0.2", "ok": true, "n": int64(200), "a.b": "x"}),
+		mk("3", "db1", "it's a \"quote\"", map[string]any{"big": int64(9007199254740993), "n": "900"}),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func find(t *testing.T, s *Store, q string) string {
+	t.Helper()
+	f, err := query.Compile(q)
+	if err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	evs, _, err := s.Events(ctx, Search{Filter: f, From: t0.Add(-time.Hour), To: t0.Add(time.Hour), Limit: 10})
+	if err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	out := ""
+	for i := len(evs) - 1; i >= 0; i-- {
+		out += evs[i].ID
+	}
+	return out
+}
+
+func TestQueryLanguage(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	for q, want := range map[string]string{
+		"": "123", "user:ROOT": "1", "user:b*": "2", "-user:root": "23", "NOT user:*": "3",
+		"host:web1 OR host:db1": "13", "(host:web1 OR host:web2) ok:true": "2", "ok:false": "1",
+		"n>=500": "1", "n<500": "2", "n:900": "3", "a.b:x": "2", "login": "12", `"100%"`: "1", "100_": "",
+		`"it's"`: "3", "login -fine": "1", "big:9007199254740993": "3", "-(user:root OR user:bob)": "3",
+		"product:LINUX host:web*": "12",
+		// Injection attempts are plain text.
+		`user:"' OR 1=1 --"`: "", `"'; DROP TABLE events; --"`: "",
+	} {
+		if got := find(t, s, q); got != want {
+			t.Errorf("%q found %q, want %q", q, got, want)
+		}
+	}
+	for _, q := range []string{"(a", "a)", "user:", "n>abc", `"open`, "OR a", "a OR", "NOT", "host>5", "a AND AND b"} {
+		if _, err := query.Compile(q); err == nil {
+			t.Errorf("%q accepted", q)
+		}
+	}
+}
+
+func FuzzQuery(f *testing.F) {
+	for _, s := range []string{`a:b OR -c>=1 ("x\"y" AND d:*)`, `user:' --`, `f."x:1`, `NOT NOT a`} {
+		f.Add(s)
+	}
+	dir := f.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, q string) {
+		c, err := query.Compile(q)
+		if err != nil {
+			return
+		}
+		// Whatever compiles must be valid SQL with a matching number of arguments.
+		if _, _, err := s.Events(ctx, Search{Filter: c, From: t0, To: t0.Add(1), Limit: 1}); err != nil {
+			t.Fatalf("%q -> %s: %v", q, c.SQL, err)
+		}
+	})
+}
+
+func TestPaginationVisitsEachEventOnce(t *testing.T) {
+	s := open(t)
+	var evs []*event.Event
+	for i := range 25 { // many share a timestamp, which a time-only cursor would skip
+		evs = append(evs, &event.Event{ID: fmt.Sprint(i), Time: t0.Add(time.Duration(i/10) * time.Second), Fields: map[string]any{}})
+	}
+	if err := s.Save(ctx, evs, nil); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	cur := ""
+	for range 10 {
+		page, next, err := s.Events(ctx, Search{Filter: query.Filter{SQL: "1"}, From: t0, To: t0.Add(time.Hour), Cursor: cur, Limit: 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range page {
+			if seen[e.ID] {
+				t.Fatalf("event %s returned twice", e.ID)
+			}
+			seen[e.ID] = true
+		}
+		if cur = next; cur == "" {
+			break
+		}
+	}
+	if len(seen) != 25 {
+		t.Errorf("saw %d of 25 events", len(seen))
+	}
+}
+
+func TestAlertUpdateKeepsTriage(t *testing.T) {
+	s := open(t)
+	a := detect.Alert{ID: "a", RuleID: "r", Title: "T", Level: "high", Kind: "rule", Tags: []string{"attack.t1110.001", "attack.credential_access"},
+		Entity: map[string]string{"src_ip": "1.1.1.1"}, FirstSeen: t0, LastSeen: t0, Count: 1, EventIDs: []string{"1"}}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.Save(ctx, nil, []detect.Alert{a}))
+	must(s.TriageAlert(ctx, "a", "investigating", "looking", "eve"))
+	a.Count = 9
+	must(s.Save(ctx, nil, []detect.Alert{a}))
+	got, err := s.Alert(ctx, "a")
+	must(err)
+	if got.Count != 9 || got.Status != "investigating" || got.Note != "looking" {
+		t.Errorf("got %+v", got)
+	}
+	if err := s.TriageAlert(ctx, "nope", "open", "", ""); err != ErrNotFound {
+		t.Errorf("err = %v", err)
+	}
+	st, err := s.Stats(ctx, t0.Add(-time.Hour), t0.Add(time.Hour), 4)
+	must(err)
+	if len(st.Techniques) != 1 || st.Techniques[0].Key != "T1110.001" || st.AlertBins[2] != 1 || st.Open[0].Count != 1 {
+		t.Errorf("stats = %+v", st)
+	}
+}
+
+func TestPurge(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	if n, err := s.Purge(ctx, t0.Add(time.Second)); n != 3 || err != nil {
+		t.Errorf("purged %d, %v", n, err)
+	}
+}
+
+func TestAuditDetectsTampering(t *testing.T) {
+	for name, stmt := range map[string]string{
+		"edit":    `UPDATE audit SET actor='someone' WHERE seq=2`,
+		"delete":  `DELETE FROM audit WHERE seq=2`,
+		"reorder": `UPDATE audit SET seq = CASE seq WHEN 2 THEN -3 ELSE -2 END WHERE seq IN (2,3); UPDATE audit SET seq=-seq WHERE seq<0`,
+		"shift":   `UPDATE audit SET actor='adminx', action='login' WHERE seq=2`,
+	} {
+		s := open(t)
+		for range 4 {
+			if err := s.Audit(ctx, "admin", "xlogin", "t", "d", "::1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, _, err := s.VerifyAudit(ctx); n != 4 || err != nil {
+			t.Fatalf("clean chain: %d %v", n, err)
+		}
+		if _, err := s.w.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.VerifyAudit(ctx); err == nil {
+			t.Errorf("%s went unnoticed", name)
+		}
+	}
+}
+
+func TestFilesArePrivate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "d")
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, s)
+	defer s.Close()
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if i, _ := f.Info(); i.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s has mode %v", f.Name(), i.Mode())
+		}
+	}
+}
