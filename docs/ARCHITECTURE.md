@@ -2,7 +2,7 @@
 
 ## Decisions
 
-**One consumer for detection.** Parsing runs in parallel on request goroutines. Detection and storage run on one goroutine, because ordered correlation needs events in order. One core evaluates about 134,000 events/s and the full path to SQLite handles about 22,000, so detection is not the bottleneck.
+**One consumer for detection.** Parsing runs in parallel on request goroutines. Detection and storage run on one goroutine, because ordered correlation needs events in order. One core evaluates about 160,000 events/s and the full path to SQLite handles about 21,700, so detection is not the bottleneck.
 
 **Refuse instead of dropping.** The queue is bounded. When it is full the server answers 429 for the whole batch and the agent retries it. An attacker who floods the system can delay events but cannot make it silently skip them.
 
@@ -19,6 +19,14 @@
 **Mutes hide alerts, not events.** They apply after detection, so correlations still see the muted activity. Each one needs a reason, ends after at most 90 days and counts what it hid.
 
 **Silence is a signal.** Agents send a heartbeat every 30 seconds, because a quiet log file and a stopped agent look the same otherwise. After five minutes without one, an alert is raised once and tied to that server.
+
+**Enrichment happens before detection.** Threat list matches become ordinary fields, so a normal Sigma rule raises the alert and other rules can use them. Fields with these names are removed from incoming logs first, so a sender cannot fake a match. A domain entry also covers its subdomains, and private networks are never accepted into a list, since one bad feed line would otherwise flag everything. A lookup among 100,000 entries costs about 1 µs per event.
+
+**Audit records are joined while they arrive.** Linux writes one command as several records, and only one of them names the account. The last 8,192 calls are remembered and their account, program and process are added to the other records of the same call.
+
+**The journal is read with a cursor.** `nazar ship -journal` runs `journalctl` and stores its cursor with the position, so entries written while the agent was stopped are sent when it returns.
+
+**The first administrator needs a setup code.** It is printed on the server's console. Without it, whoever finds a fresh server first would own it.
 
 **Unknown rule features are errors.** A modifier the engine does not support rejects the rule. Ignoring it would leave a rule that looks active and detects something else.
 
@@ -41,9 +49,12 @@
 | Decompression bombs and huge batches | Limits on compressed size, decompressed size and line count, all applied before parsing |
 | Password guessing | Limits per address and per account and address, Argon2id, same answer and similar timing for unknown accounts |
 | Stolen password | Two-step login (TOTP, checked against the RFC 6238 vectors). A code works once, also when two logins arrive together. Five wrong codes per account in five minutes |
+| Accounts without two-step login | An administrator can require it. Open sessions are then limited to setting it up, and it cannot be turned off again. The administrator must use it first |
+| Fresh server taken over by a stranger | One-time setup code, see above |
+| Poisoned or broken threat feed | Private networks are skipped, a download without usable entries does not replace the list. A feed that lists a legitimate public address still causes false alarms |
 | Stolen session | Changing the password or two-step login asks for the password again and ends all other sessions |
 | CSRF | `SameSite=Strict` cookies and Go's cross-origin check |
-| Stolen database | Session and ingest tokens are stored as hashes. Authenticator secrets are encrypted with a key kept outside the database and bound to their user |
+| Stolen database | Session and ingest tokens are stored as hashes. Authenticator secrets and the webhook address are encrypted with a key kept outside the database. The address is never shown again, only its host |
 | Compromised agent | A token can only write. Events carry the name of the token that sent them and cannot claim to come from Nazar |
 | Edited audit log | HMAC chain. `nazar audit verify` reports the first broken entry |
 | Credentials sent in clear text | Server and agent refuse to use the network without TLS |
@@ -56,10 +67,10 @@
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
 - Syslog lines without a time zone are read in the server's time zone.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing.
-- Records of one auditd event are not joined, so an alert on a command does not name the account that ran it.
+- Records of one auditd event are joined only when the `SYSCALL` record arrives first, as auditd writes it, and within the last 8,192 calls.
+- `nazar ship -journal` was tested with an imitated `journalctl`. The systemd units and the container image have not been run.
 - A journald entry without a known program is believed, because journald cannot always look up processes that end quickly.
-- `nazar ship` follows files. With `journalctl` writing to a file, entries logged while it is stopped are missing.
 - The incident list reads the newest 5,000 alerts of the chosen period.
 - The journald, auditd and CloudTrail parsers were tested with samples written from their documentation, not with logs from production systems.
-- Two-step login is optional. There is no setting that forces it, and TOTP does not stop a phishing page that relays the code at once. Passkeys would.
+- TOTP does not stop a phishing page that relays the code at once. Passkeys would.
 - One server only. There is no clustering.

@@ -6,6 +6,7 @@ description: An event names an address, domain or file hash from one of your thr
 level: high
 tags:
   - attack.command_and_control
+  - attack.t1071
 detection:
   selection:
     threat_list|exists: true
