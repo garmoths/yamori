@@ -275,8 +275,13 @@ func demo(args []string) error {
 		pw = auth.NewToken("")[:20]
 		fmt.Printf("Sign in as admin with password %s\n", pw)
 	}
-	if err := auth.CheckPolicy(pw); err != nil {
+	// A short password chosen for the demo is fine only while nobody else can reach it.
+	host, _, err := net.SplitHostPort(*addr)
+	if err != nil {
 		return err
+	}
+	if ip, err := netip.ParseAddr(host); host != "localhost" && (err != nil || !ip.IsLoopback()) {
+		return errors.New("the demo only runs on this machine: use an address such as 127.0.0.1:8787")
 	}
 	err = errors.Join(st.AddUser(context.Background(), "admin", auth.HashPassword(pw), "admin"),
 		st.Audit(context.Background(), "cli", "user.create", "admin", "admin", ""),
