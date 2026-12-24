@@ -104,16 +104,31 @@ export function alerts({ params, path, go, user }) {
           pivot && h('a', { class: 'link', href: searchLink(pivot, { from: pad(a.first_seen, -900e3), to: pad(a.last_seen, 900e3) }) }, t('Search 15 minutes before and after'))),
         may ? h('div', { class: 'section' }, h('h2', {}, t('Status')), h('div', { class: 'group' }, STATUSES.map((s) => h('button', { class: 'btn', 'aria-pressed': String(a.status === s), onclick: () => save(s) }, t(cap(s))))))
           : h('p', { class: 'dim' }, `${t('Status')}: ${t(cap(a.status))}`),
-        may ? h('div', {}, note, h('div', { class: 'group' }, h('button', { class: 'btn', onclick: () => save(a.status) }, t('Save note')), a.updated_by && h('span', { class: 'dim' }, `${t('Last change by')} ${a.updated_by}`))) : a.note && h('p', { class: 'raw' }, a.note));
+        may ? h('div', {}, note, h('div', { class: 'group' }, h('button', { class: 'btn', onclick: () => save(a.status) }, t('Save note')), a.updated_by && h('span', { class: 'dim' }, `${t('Last change by')} ${a.updated_by}`))) : a.note && h('p', { class: 'raw' }, a.note),
+        may && muteForm(a, () => show()));
     } catch (e) { fill(detail, problem(e)); }
   };
   const select = (label, value, options, key) => h('select', { class: 'btn', 'aria-label': label, onchange: (e) => go(link({ [key]: e.target.value })) },
     options.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
   load(); show();
   return { el: [h('div', { class: 'head' }, h('h1', {}, t('Alerts')), h('div', { class: 'group' },
-    select(t('Severity'), level, [['', 'Any severity'], ...LEVELS.slice(1).reverse().map((l) => [l, t(cap(l))])], 'level'),
-    select('Status', status, [['', 'Any status'], ...STATUSES.map((s) => [s, t(cap(s))])], 'status'))),
+    select(t('Severity'), level, [['', t('Any severity')], ...LEVELS.slice(1).reverse().map((l) => [l, t(cap(l))])], 'level'),
+    select(t('Status'), status, [['', t('Any status')], ...STATUSES.map((s) => [s, t(cap(s))])], 'status'))),
   h('div', { class: 'split' }, list, detail)], onAlert: load };
+}
+
+function muteForm(a, done) {
+  const scope = h('select', { class: 'field' }, Object.entries(a.entity || {}).map(([k, v]) => h('option', { value: k }, `${k} = ${v}`)), h('option', { value: '' }, t('Every alert of this rule')));
+  const days = h('select', { class: 'field' }, [1, 7, 30, 90].map((d) => h('option', { value: d, selected: d === 7 }, `${d} ${t(d === 1 ? 'day' : 'days')}`)));
+  const reason = h('input', { class: 'field', required: true, maxlength: 500, placeholder: t('Why is this harmless?') });
+  return h('details', { class: 'mute' }, h('summary', {}, t('Mute similar alerts')), h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await api('/mutes', { method: 'POST', body: { alert: a.id, field: scope.value, reason: reason.value, days: Number(days.value) } });
+      toast(t('Muted'), t(a.title)); done();
+    } catch (x) { toast(t('Not saved'), x.message); }
+  } }, h('label', { class: 'stack' }, t('Applies to'), scope), h('label', { class: 'stack' }, t('Duration'), days), h('label', { class: 'stack' }, t('Reason'), reason), h('button', { class: 'btn' }, t('Mute')),
+  h('p', { class: 'dim' }, t('Events are still stored and correlations still see them.'))));
 }
 
 export function search({ params, go }) {
@@ -188,11 +203,15 @@ export function rules({ path, user, go }) {
   (async () => {
     if (path[1] === 'test') { fill(box, test()); return; }
     try {
-      const { rules: rs, correlations: cs } = await api('/rules');
+      const [{ rules: rs, correlations: cs }, { mutes }] = await Promise.all([api('/rules'), api('/mutes')]);
+      const muted = mutes.length > 0 && h('section', { class: 'panel section' }, h('header', {}, h('h2', {}, t('Muted alerts'))), h('div', { class: 'scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Rule', 'Applies to', 'Reason', 'Hidden', 'Until', ''].map((x) => h('th', {}, t(x))))),
+        h('tbody', {}, mutes.map((m) => h('tr', {}, h('td', {}, t(m.rule_title)), h('td', { class: 'mono raw' }, m.field ? `${m.field} = ${m.value}` : t('Every alert of this rule')), h('td', { class: 'raw' }, m.reason, h('div', { class: 'dim' }, m.created_by)), h('td', { class: 'num' }, count(m.hits)), h('td', { class: 'dim' }, stamp(m.expires)),
+          h('td', {}, user.role !== 'viewer' && h('button', { class: 'link', onclick: async () => { try { await api(`/mutes/${m.id}`, { method: 'DELETE' }); go('#/rules'); } catch (x) { toast(t('Not saved'), x.message); } } }, t('Unmute')))))))));
       const names = Object.fromEntries([...rs, ...cs].map((r) => [r.id, r.title]));
       const used = new Set(cs.flatMap((c) => c.rule_ids));
       const all = [...cs, ...rs.filter((r) => !(used.has(r.id) && ['low', 'informational'].includes(r.level)))].sort((a, b) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level) || a.title.localeCompare(b.title));
-      fill(box, h('div', { class: 'panel scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Severity', 'Rule', 'Log source', 'Technique'].map((x) => h('th', {}, t(x))))),
+      fill(box, muted, h('div', { class: 'panel scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Severity', 'Rule', 'Log source', 'Technique'].map((x) => h('th', {}, t(x))))),
         h('tbody', {}, all.map((r) => h('tr', { id: r.id }, h('td', {}, severity(r.level)),
           h('td', {}, h('strong', {}, t(r.title)), h('div', { class: 'dim' }, r.description), r.type && h('div', { class: 'tag' }, `${r.type}${r.type.startsWith('temporal') ? '' : ` ≥ ${r.threshold}${r.field ? ` ${r.field}` : ''}`} in ${r.timespan / 6e10}m by ${(r.group_by || []).join(', ')}: ${r.rule_ids.map((i) => t(names[i])).join(' → ')}`)),
           h('td', { class: 'tag' }, r.logsource ? Object.values(r.logsource).filter(Boolean).join(' / ') : 'correlation'),

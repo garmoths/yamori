@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS streams (
 	position INTEGER NOT NULL,
 	updated INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mutes (
+	id INTEGER PRIMARY KEY,
+	rule_id TEXT NOT NULL, rule_title TEXT NOT NULL,
+	field TEXT NOT NULL, value TEXT NOT NULL,
+	reason TEXT NOT NULL, created_by TEXT NOT NULL,
+	expires INTEGER NOT NULL, hits INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS users (
 	id INTEGER PRIMARY KEY,
 	name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -86,6 +93,7 @@ CREATE TABLE IF NOT EXISTS audit (
 // single-writer model and keeps searches from blocking ingestion.
 type Store struct {
 	w, r     *sql.DB
+	mutes    muteCache
 	auditMu  sync.Mutex
 	auditKey []byte
 }
@@ -127,6 +135,10 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	s.r.SetMaxOpenConns(8)
+	if err := s.refreshMutes(context.Background()); err != nil {
+		s.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -144,6 +156,7 @@ func (s *Store) Position(ctx context.Context, stream string) (n int64, err error
 // Save writes events, alerts and stream positions in one transaction, so a position never
 // claims more than what is stored.
 func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Alert, positions map[string]int64) error {
+	alerts, hidden := s.Unmuted(alerts)
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -170,6 +183,11 @@ func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Al
 			first_seen=excluded.first_seen, last_seen=excluded.last_seen, count=excluded.count, event_ids=excluded.event_ids`,
 			a.ID, a.RuleID, a.Title, a.Level, a.Kind, toJSON(a.Tags), a.Host, toJSON(a.Entity),
 			a.FirstSeen.UnixMicro(), a.LastSeen.UnixMicro(), a.Count, toJSON(a.EventIDs)); err != nil {
+			return err
+		}
+	}
+	for id, n := range hidden {
+		if _, err := tx.ExecContext(ctx, `UPDATE mutes SET hits=hits+? WHERE id=?`, n, id); err != nil {
 			return err
 		}
 	}

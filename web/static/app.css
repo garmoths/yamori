@@ -126,6 +126,12 @@ th:first-child, td:first-child { padding-left: 18px; }
 .evidence li { list-style: none; padding: 7px 10px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 10px; }
 .evidence li:last-child { border: 0; }
 .evidence .raw, .raw { overflow-wrap: anywhere; white-space: pre-wrap; }
+.mute summary { cursor: pointer; color: var(--ink2); width: max-content; }
+.mute summary:hover { color: var(--ink); }
+.mute form { display: grid; grid-template-columns: 1fr 110px; gap: 10px; margin-top: 12px; align-items: end; }
+.mute label:nth-child(3), .mute p { grid-column: 1 / -1; }
+.mute .btn { justify-self: start; }
+.mute p { font-size: 12.5px; }
 textarea.field { resize: vertical; min-height: 64px; }
 
 .incident { margin-bottom: 10px; }

@@ -20,6 +20,7 @@ import (
 	"nazar/internal/auth"
 	"nazar/internal/detect"
 	"nazar/internal/event"
+	"nazar/internal/notify"
 	"nazar/internal/parse"
 	"nazar/internal/pipeline"
 	"nazar/internal/sigma"
@@ -29,6 +30,7 @@ import (
 
 type options struct {
 	addr, data, rules, cert, key, proxies string
+	webhookFile, webhookLevel             string
 	retention                             time.Duration
 	queue                                 int
 	secure                                bool
@@ -45,6 +47,8 @@ func serve(args []string) error {
 	f.StringVar(&o.key, "tls-key", "", "TLS key file")
 	f.StringVar(&o.proxies, "trusted-proxies", "", "comma separated CIDRs whose X-Forwarded-For is trusted")
 	f.BoolVar(&o.secure, "secure-cookies", false, "set when a proxy terminates TLS")
+	f.StringVar(&o.webhookFile, "webhook-file", "", "file holding a Slack, Mattermost or Discord webhook address for new alerts")
+	f.StringVar(&o.webhookLevel, "webhook-level", "high", "lowest severity sent to the webhook")
 	f.DurationVar(&o.retention, "retention", 30*24*time.Hour, "delete events older than this")
 	f.IntVar(&o.queue, "queue", 100_000, "events held in memory before clients are told to retry")
 	if err := f.Parse(args); err != nil {
@@ -67,6 +71,17 @@ func listen(o options) error {
 	} else if ip, err := netip.ParseAddr(host); !cfg.SecureCookies && host != "localhost" && (err != nil || !ip.IsLoopback()) {
 		return errors.New("refusing to listen beyond this machine without TLS: use -tls-cert and -tls-key, or -secure-cookies behind a TLS proxy")
 	}
+	var hook *notify.Webhook
+	if o.webhookFile != "" {
+		address, err := os.ReadFile(o.webhookFile)
+		if err != nil {
+			return err
+		}
+		if hook, err = notify.New(string(address), o.webhookLevel); err != nil {
+			return err
+		}
+		cfg.Forward = hook.Add
+	}
 	engine, err := sigma.LoadFS(ruleFS(o.rules))
 	if err != nil {
 		return fmt.Errorf("rules: %w", err)
@@ -86,6 +101,9 @@ func listen(o options) error {
 	defer stop()
 	go reload(ctx, o.rules, pipe)
 	go retain(ctx, st, o.retention)
+	if hook != nil {
+		go hook.Run(ctx)
+	}
 
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}

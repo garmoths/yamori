@@ -268,6 +268,63 @@ func (s *Server) rules(w http.ResponseWriter, _ *http.Request, _ store.User) err
 	return reply(w, http.StatusOK, map[string]any{"rules": e.Rules, "correlations": e.Correlations})
 }
 
+func (s *Server) mutes(w http.ResponseWriter, r *http.Request, _ store.User) error {
+	ms, err := s.store.Mutes(r.Context())
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"mutes": ms})
+}
+
+// addMute works from an alert, so the rule and value always exist.
+func (s *Server) addMute(w http.ResponseWriter, r *http.Request, u store.User) error {
+	var in struct {
+		Alert, Field, Reason string
+		Days                 int
+	}
+	if err := body(w, r, &in); err != nil {
+		return err
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Reason == "" || len(in.Reason) > 500 || in.Days < 1 || in.Days > 90 {
+		return fail(http.StatusBadRequest, "a reason and a duration of 1 to 90 days are required")
+	}
+	a, err := s.store.Alert(r.Context(), in.Alert)
+	if err != nil {
+		return err
+	}
+	value, ok := a.Entity[in.Field]
+	if in.Field != "" && !ok {
+		return fail(http.StatusBadRequest, "the alert has no such field")
+	}
+	if err := s.store.AddMute(r.Context(), store.Mute{RuleID: a.RuleID, RuleTitle: a.Title, Field: in.Field, Value: value,
+		Reason: in.Reason, CreatedBy: u.Name, Expires: time.Now().AddDate(0, 0, in.Days)}); err != nil {
+		return err
+	}
+	detail := strconv.Itoa(in.Days) + "d: " + in.Reason
+	if in.Field != "" {
+		detail = in.Field + "=" + value + ", " + detail
+	}
+	if err := s.store.Audit(r.Context(), u.Name, "mute.create", a.Title, detail, s.clientIP(r)); err != nil {
+		return err
+	}
+	return reply(w, http.StatusCreated, struct{}{})
+}
+
+func (s *Server) deleteMute(w http.ResponseWriter, r *http.Request, u store.User) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeleteMute(r.Context(), id); err != nil {
+		return err
+	}
+	if err := s.store.Audit(r.Context(), u.Name, "mute.delete", strconv.FormatInt(id, 10), "", s.clientIP(r)); err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, struct{}{})
+}
+
 const backtestEvents = 50_000
 
 // testRule compiles a draft rule and replays stored events through it without raising alerts.

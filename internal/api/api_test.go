@@ -140,6 +140,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"GET", "/api/v1/me", "", auth.Viewer}, {"GET", "/api/v1/stats", "", auth.Viewer}, {"GET", "/api/v1/events", "", auth.Viewer},
 		{"GET", "/api/v1/alerts", "", auth.Viewer}, {"GET", "/api/v1/alerts/x", "", auth.Viewer}, {"GET", "/api/v1/rules", "", auth.Viewer}, {"GET", "/api/v1/incidents", "", auth.Viewer},
 		{"PATCH", "/api/v1/alerts/x", `{"status":"open"}`, auth.Analyst}, {"POST", "/api/v1/rules/test", `{}`, auth.Analyst},
+		{"GET", "/api/v1/mutes", "", auth.Viewer}, {"POST", "/api/v1/mutes", `{}`, auth.Analyst}, {"DELETE", "/api/v1/mutes/99", "", auth.Analyst},
 		{"GET", "/api/v1/audit", "", auth.Admin}, {"GET", "/api/v1/tokens", "", auth.Admin}, {"POST", "/api/v1/tokens", `{}`, auth.Admin},
 		{"DELETE", "/api/v1/tokens/99", "", auth.Admin}, {"GET", "/api/v1/users", "", auth.Admin}, {"POST", "/api/v1/users", `{}`, auth.Admin},
 		{"PUT", "/api/v1/users/99", `{"role":"viewer"}`, auth.Admin},
@@ -445,5 +446,61 @@ func TestRepeatedBatchIsStoredOnce(t *testing.T) {
 		if code := post(tok, bad, "{}\n"); code != 400 {
 			t.Errorf("offset %s: %d", bad, code)
 		}
+	}
+}
+
+func TestMute(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	an, tok := e.as("analyst"), "Bearer "+e.token()
+	n := int64(0)
+	fail := func(ip string) {
+		t.Helper()
+		line := time.Now().Format("Jan _2 15:04:05") + " h sshd[1]: Failed password for root from " + ip + " port 5 ssh2\n"
+		if code, b := e.as("").do("POST", "/api/v1/ingest?format=syslog", line, "Authorization", tok); code != 202 {
+			t.Fatalf("%d %s", code, b)
+		}
+		n++
+		e.stored(n)
+	}
+	alerts := func() (out []store.StoredAlert) {
+		t.Helper()
+		_, b := an.do("GET", "/api/v1/alerts", "")
+		var l struct{ Alerts []store.StoredAlert }
+		if err := json.Unmarshal([]byte(b), &l); err != nil {
+			t.Fatal(err)
+		}
+		return l.Alerts
+	}
+	fail("192.0.2.1")
+	id := alerts()[0].ID
+	for _, bad := range []string{`{"alert":"%s","field":"src_ip","days":7}`, `{"alert":"%s","reason":"x","days":900}`, `{"alert":"%s","reason":"x","days":7,"field":"nope"}`} {
+		if code, _ := an.do("POST", "/api/v1/mutes", fmt.Sprintf(bad, id)); code != 400 {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+	if code, b := an.do("POST", "/api/v1/mutes", fmt.Sprintf(`{"alert":%q,"field":"src_ip","reason":"our scanner","days":7}`, id)); code != 201 {
+		t.Fatalf("%d %s", code, b)
+	}
+	fail("192.0.2.1")
+	fail("192.0.2.2")
+	got := alerts()
+	if len(got) != 2 || got[0].Count+got[1].Count != 2 {
+		t.Errorf("muted address still alerts, or another one was hidden: %+v", got)
+	}
+	if _, b := an.do("GET", "/api/v1/mutes", ""); !strings.Contains(b, `"hits":1`) || !strings.Contains(b, `"created_by":"analyst"`) {
+		t.Errorf("mutes: %s", b)
+	}
+	if _, b := an.do("GET", "/api/v1/events?q=src_ip:192.0.2.1", ""); strings.Count(b, `"id"`) != 2 {
+		t.Error("muting must not drop events")
+	}
+	an.do("DELETE", "/api/v1/mutes/1", "")
+	fail("192.0.2.1")
+	total := 0
+	for _, a := range alerts() {
+		total += a.Count
+	}
+	if total != 4 { // the folded alert carries its true count again
+		t.Errorf("total count %d after unmuting, want 4", total)
 	}
 }

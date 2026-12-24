@@ -32,6 +32,7 @@ const (
 type Config struct {
 	SecureCookies  bool           // set when served over TLS, directly or through a proxy
 	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed
+	Forward        func([]detect.Alert)
 }
 
 type Server struct {
@@ -79,6 +80,9 @@ func New(cfg Config, st *store.Store) *Server {
 	route("GET /api/v1/incidents", auth.Viewer, s.incidents)
 	route("GET /api/v1/alerts/{id}", auth.Viewer, s.alert)
 	route("PATCH /api/v1/alerts/{id}", auth.Analyst, s.triage)
+	route("GET /api/v1/mutes", auth.Viewer, s.mutes)
+	route("POST /api/v1/mutes", auth.Analyst, s.addMute)
+	route("DELETE /api/v1/mutes/{id}", auth.Analyst, s.deleteMute)
 	route("GET /api/v1/rules", auth.Viewer, s.rules)
 	route("POST /api/v1/rules/test", auth.Analyst, s.testRule)
 	route("GET /api/v1/stream", auth.Viewer, s.stream)
@@ -99,8 +103,14 @@ func New(cfg Config, st *store.Store) *Server {
 // Attach connects the pipeline, which itself needs Notify.
 func (s *Server) Attach(p *pipeline.Pipeline) { s.pipe = p }
 
-// Notify pushes alerts to connected browsers.
-func (s *Server) Notify(a []detect.Alert) { s.hub.publish(a) }
+// Notify pushes alerts to connected browsers and to the webhook, if there is one.
+func (s *Server) Notify(a []detect.Alert) {
+	a, _ = s.store.Unmuted(a)
+	s.hub.publish(a)
+	if s.cfg.Forward != nil {
+		s.cfg.Forward(a)
+	}
+}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
