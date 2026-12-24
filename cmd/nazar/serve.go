@@ -23,7 +23,7 @@ import (
 	"nazar/internal/notify"
 	"nazar/internal/parse"
 	"nazar/internal/pipeline"
-	"nazar/internal/sigma"
+	"nazar/internal/ruleset"
 	"nazar/internal/simulate"
 	"nazar/internal/store"
 )
@@ -31,7 +31,8 @@ import (
 type options struct {
 	addr, data, rules, cert, key, proxies string
 	webhookFile, webhookLevel             string
-	retention                             time.Duration
+	metrics                               string
+	retention, alertRetention             time.Duration
 	queue                                 int
 	secure                                bool
 	after                                 func(context.Context, *pipeline.Pipeline) // runs once listening
@@ -50,6 +51,8 @@ func serve(args []string) error {
 	f.StringVar(&o.webhookFile, "webhook-file", "", "file holding a Slack, Mattermost or Discord webhook address for new alerts")
 	f.StringVar(&o.webhookLevel, "webhook-level", "high", "lowest severity sent to the webhook")
 	f.DurationVar(&o.retention, "retention", 30*24*time.Hour, "delete events older than this")
+	f.DurationVar(&o.alertRetention, "alert-retention", 365*24*time.Hour, "delete resolved alerts older than this; open ones are kept")
+	f.StringVar(&o.metrics, "metrics-addr", "", "serve Prometheus metrics, without sign-in, on this separate address")
 	f.IntVar(&o.queue, "queue", 100_000, "events held in memory before clients are told to retry")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -82,25 +85,30 @@ func listen(o options) error {
 		}
 		cfg.Forward = hook.Add
 	}
-	engine, err := sigma.LoadFS(ruleFS(o.rules))
-	if err != nil {
-		return fmt.Errorf("rules: %w", err)
-	}
 	st, err := store.Open(o.data)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	manager, engine, err := ruleset.Load(context.Background(), ruleFS(o.rules), st)
+	if err != nil {
+		return fmt.Errorf("rules: %w", err)
+	}
+	if has, err := st.HasUsers(context.Background()); err != nil {
+		return err
+	} else if !has {
+		cfg.SetupCode = auth.SetupCode()
+	}
 
 	srv := api.New(cfg, st)
 	pipe := pipeline.New(detect.New(engine), st, o.queue, srv.Notify)
 	defer pipe.Close() // runs before st.Close, so queued events are stored
-	srv.Attach(pipe)
+	srv.Attach(pipe, manager)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go reload(ctx, o.rules, pipe)
-	go retain(ctx, st, o.retention)
+	go reload(ctx, manager)
+	go retain(ctx, st, o.retention, o.alertRetention)
 	go srv.WatchAgents(ctx, 30*time.Second, 5*time.Minute)
 	if hook != nil {
 		go hook.Run(ctx)
@@ -121,6 +129,20 @@ func listen(o options) error {
 			failed <- hs.Serve(ln)
 		}
 	}()
+	if o.metrics != "" {
+		mln, err := net.Listen("tcp", o.metrics)
+		if err != nil {
+			return errors.Join(err, hs.Close())
+		}
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", srv.Metrics())
+		ms := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
+		defer ms.Close()
+		go ms.Serve(mln)
+	}
+	if cfg.SetupCode != "" {
+		fmt.Printf("\nNo users yet. Open Nazar in a browser and create the first administrator with this setup code: %s\n\n", cfg.SetupCode)
+	}
 	slog.Info("listening", "addr", ln.Addr().String(), "rules", len(engine.Rules), "correlations", len(engine.Correlations))
 	if o.after != nil {
 		go o.after(ctx, pipe)
@@ -137,7 +159,7 @@ func listen(o options) error {
 }
 
 // reload swaps in new rules on SIGHUP and keeps the old ones if any file is invalid.
-func reload(ctx context.Context, dir string, p *pipeline.Pipeline) {
+func reload(ctx context.Context, m *ruleset.Manager) {
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	defer signal.Stop(hup)
@@ -146,18 +168,16 @@ func reload(ctx context.Context, dir string, p *pipeline.Pipeline) {
 		case <-ctx.Done():
 			return
 		case <-hup:
-			e, err := sigma.LoadFS(ruleFS(dir))
-			if err != nil {
+			if err := m.Reload(ctx); err != nil {
 				slog.Error("rules not reloaded", "err", err)
 				continue
 			}
-			p.SetDetector(detect.New(e))
-			slog.Info("rules reloaded", "rules", len(e.Rules), "correlations", len(e.Correlations))
+			slog.Info("rules reloaded")
 		}
 	}
 }
 
-func retain(ctx context.Context, st *store.Store, keep time.Duration) {
+func retain(ctx context.Context, st *store.Store, keep, keepAlerts time.Duration) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	for {
@@ -165,6 +185,9 @@ func retain(ctx context.Context, st *store.Store, keep time.Duration) {
 			slog.Error("retention failed", "err", err)
 		} else if n > 0 {
 			slog.Info("old events deleted", "count", n)
+		}
+		if err := st.PurgeAlerts(ctx, time.Now().Add(-keepAlerts)); err != nil && ctx.Err() == nil {
+			slog.Error("retention failed", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -203,7 +226,7 @@ func demo(args []string) error {
 	if err != nil {
 		return err
 	}
-	return listen(options{addr: *addr, data: dir, retention: 30 * 24 * time.Hour, queue: 100_000, after: traffic})
+	return listen(options{addr: *addr, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
 }
 
 func traffic(ctx context.Context, p *pipeline.Pipeline) {

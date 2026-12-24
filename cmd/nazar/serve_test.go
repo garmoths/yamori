@@ -154,7 +154,7 @@ func TestServeWithTLSAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	as, err := st.AlertsSince(context.Background(), time.Now().Add(-time.Hour), 10)
+	as, err := st.Alerts(context.Background(), store.AlertQuery{From: time.Now().Add(-time.Hour), Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

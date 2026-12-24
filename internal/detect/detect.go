@@ -43,17 +43,42 @@ type Alert struct {
 type Detector struct {
 	engine  *sigma.Engine
 	cors    []*tracker
-	mu      sync.Mutex
-	dedup   *lru[*Alert]
-	evicted atomic.Int64
+	recent  *recent
+	evicted *atomic.Int64
+}
+
+// recent folds repeated matches of a rule into one alert.
+type recent struct {
+	mu     sync.Mutex
+	alerts *lru[*Alert]
 }
 
 // New builds a detector with empty correlation state.
-func New(e *sigma.Engine) *Detector {
-	d := &Detector{engine: e}
-	d.dedup = newLRU[*Alert](maxGroups, &d.evicted)
+func New(e *sigma.Engine) *Detector { return Replace(nil, e) }
+
+// Replace builds a detector for a changed rule set. Correlations that did not change keep
+// what they have counted so far, so editing one rule does not make others forget an attack
+// in progress.
+func Replace(old *Detector, e *sigma.Engine) *Detector {
+	d := &Detector{engine: e, evicted: new(atomic.Int64)}
+	kept := map[string]*tracker{}
+	if old != nil {
+		d.evicted, d.recent = old.evicted, old.recent
+		for _, t := range old.cors {
+			kept[t.rule.ID] = t
+		}
+	} else {
+		d.recent = &recent{alerts: newLRU[*Alert](maxGroups, d.evicted)}
+	}
 	for _, c := range e.Correlations {
-		d.cors = append(d.cors, &tracker{rule: c, groups: newLRU[*window](maxGroups, &d.evicted)})
+		if e.Disabled(c.ID) {
+			continue
+		}
+		t := kept[c.ID]
+		if t == nil || t.rule.Text == "" || t.rule.Text != c.Text || !slices.Equal(t.rule.RuleIDs, c.RuleIDs) {
+			t = &tracker{rule: c, groups: newLRU[*window](maxGroups, d.evicted)}
+		}
+		d.cors = append(d.cors, t)
 	}
 	return d
 }
@@ -99,9 +124,9 @@ func (d *Detector) single(r *sigma.Rule, ev *event.Event) Alert {
 		}
 	}
 	key := groupKey(r.ID, entity["src_ip"], entity["user"], entity["host"])
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if a, ok := d.dedup.get(key); ok && ev.Time.Sub(a.LastSeen).Abs() < dedupWindow {
+	d.recent.mu.Lock()
+	defer d.recent.mu.Unlock()
+	if a, ok := d.recent.alerts.get(key); ok && ev.Time.Sub(a.LastSeen).Abs() < dedupWindow {
 		a.Count++
 		if ev.Time.After(a.LastSeen) {
 			a.LastSeen = ev.Time
@@ -116,7 +141,7 @@ func (d *Detector) single(r *sigma.Rule, ev *event.Event) Alert {
 	}
 	a := &Alert{ID: event.NewID(), RuleID: r.ID, Title: r.Title, Level: r.Level, Kind: "rule", Tags: r.Tags,
 		Host: ev.Host, Entity: entity, FirstSeen: ev.Time, LastSeen: ev.Time, Count: 1, EventIDs: []string{ev.ID}}
-	d.dedup.put(key, a)
+	d.recent.alerts.put(key, a)
 	return a.clone()
 }
 

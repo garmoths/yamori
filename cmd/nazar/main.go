@@ -28,6 +28,7 @@ const usage = `Usage: nazar <command> [flags]
   user reset-mfa turn off two-step login for someone who lost the phone
   token add      create an ingest token
   rules check    compile rules and report errors
+  backup         copy the database and its keys while the server runs
   audit verify   check the audit log for tampering
 
 Run "nazar <command> -h" for flags.`
@@ -56,6 +57,8 @@ func run(args []string) error {
 		return tokenAdd(args[2:])
 	case cmd == "rules check":
 		return rulesCheck(args[2:])
+	case len(args) > 0 && args[0] == "backup":
+		return backup(args[1:])
 	case cmd == "audit verify":
 		return auditVerify(args[2:])
 	}
@@ -149,6 +152,22 @@ func tokenAdd(args []string) error {
 		return err
 	}
 	fmt.Println(tok)
+	return nil
+}
+
+func backup(args []string) error {
+	f, data := flags("backup")
+	to := f.String("to", "", "directory to create")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if *to == "" {
+		return errors.New("-to is required")
+	}
+	if err := store.Backup(context.Background(), *data, *to); err != nil {
+		return err
+	}
+	fmt.Printf("Backup written to %s. It contains the keys, so store it like a password.\n", *to)
 	return nil
 }
 

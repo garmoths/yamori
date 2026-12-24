@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -26,6 +27,7 @@ type Rule struct {
 	FalsePositives []string        `json:"falsepositives,omitempty"`
 	LogSource      event.LogSource `json:"logsource"`
 	Source         string          `json:"source"`
+	Text           string          `json:"-"` // the YAML it was read from
 
 	expr node
 }
@@ -167,10 +169,31 @@ type Engine struct {
 	Correlations []*Correlation
 	index        map[event.LogSource][]*Rule
 	silent       map[string]bool
+	disabled     map[string]bool
 }
 
 // Silent reports whether a rule only feeds correlations and raises no alert itself.
 func (e *Engine) Silent(id string) bool { return e.silent[id] }
+
+// Disable switches rules off. A correlation built on a disabled rule stays quiet too,
+// because nothing feeds it. Call it before the engine is used.
+func (e *Engine) Disable(ids map[string]bool) {
+	e.disabled = ids
+	for k, rs := range e.index {
+		e.index[k] = slices.DeleteFunc(rs, func(r *Rule) bool { return ids[r.ID] })
+	}
+}
+
+// Disabled reports whether a rule or correlation is switched off.
+func (e *Engine) Disabled(id string) bool { return e.disabled[id] }
+
+// alias drops a name that only repeats the ID.
+func alias(name, id string) string {
+	if name == id {
+		return ""
+	}
+	return name
+}
 
 // NewEngine indexes rules and rejects duplicate identifiers and dangling references.
 func NewEngine(rules []*Rule, cors []*Correlation) (*Engine, error) {
@@ -187,15 +210,20 @@ func NewEngine(rules []*Rule, cors []*Correlation) (*Engine, error) {
 		return nil
 	}
 	for _, r := range rules {
-		if err := errors.Join(add(r.ID, r.ID, r.Source), add(r.Name, r.ID, r.Source)); err != nil {
+		if err := errors.Join(add(r.ID, r.ID, r.Source), add(alias(r.Name, r.ID), r.ID, r.Source)); err != nil {
 			return nil, err
 		}
 		k := lowerSource(r.LogSource)
 		e.index[k] = append(e.index[k], r)
 	}
+	cors = slices.Clone(cors) // linking fills in RuleIDs, and another engine may be using these
+	for i, c := range cors {
+		own := *c
+		cors[i] = &own
+	}
 	byID := map[string]*Correlation{}
 	for _, c := range cors {
-		if err := errors.Join(add(c.ID, c.ID, c.Source), add(c.Name, c.ID, c.Source)); err != nil {
+		if err := errors.Join(add(c.ID, c.ID, c.Source), add(alias(c.Name, c.ID), c.ID, c.Source)); err != nil {
 			return nil, err
 		}
 		byID[c.ID] = c
@@ -292,10 +320,67 @@ func (e *Engine) Match(ev *event.Event) []*Rule {
 	return out
 }
 
-// LoadFS loads every .yml and .yaml file below root. Files may hold several documents.
-func LoadFS(fsys fs.FS) (*Engine, error) {
-	var rules []*Rule
-	var cors []*Correlation
+// Set is a list of rules that has not been linked into an Engine yet.
+type Set struct {
+	Rules        []*Rule
+	Correlations []*Correlation
+}
+
+// Add returns the union of two sets.
+func (s Set) Add(o Set) Set {
+	return Set{append(slices.Clip(s.Rules), o.Rules...), append(slices.Clip(s.Correlations), o.Correlations...)}
+}
+
+// IDs lists the identifiers in the set.
+func (s Set) IDs() []string {
+	var out []string
+	for _, r := range s.Rules {
+		out = append(out, r.ID)
+	}
+	for _, c := range s.Correlations {
+		out = append(out, c.ID)
+	}
+	return out
+}
+
+// ParseAll reads one or more YAML documents holding rules and correlations.
+func ParseAll(source string, in io.Reader) (Set, error) {
+	var set Set
+	dec := yaml.NewDecoder(in)
+	for {
+		var doc yaml.Node
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			return set, nil
+		} else if err != nil {
+			return set, err
+		}
+		if len(doc.Content) == 1 && doc.Content[0].Tag == "!!null" {
+			continue // a trailing "---" yields an empty document
+		}
+		r, c, err := compileDoc(&doc)
+		if err != nil {
+			return set, err
+		}
+		var text strings.Builder
+		enc := yaml.NewEncoder(&text)
+		enc.SetIndent(2)
+		if err := errors.Join(enc.Encode(&doc), enc.Close()); err != nil {
+			return set, err
+		}
+		if r != nil {
+			r.Source, r.Text = source, text.String()
+			set.Rules = append(set.Rules, r)
+		} else {
+			c.Source, c.Text = source, text.String()
+			set.Correlations = append(set.Correlations, c)
+		}
+	}
+}
+
+// ReadFS reads every .yml file below fsys. Any invalid file is an error: silently skipping
+// one would leave a gap in detection.
+func ReadFS(fsys fs.FS) (Set, error) {
+	var set Set
 	var errs []error
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -309,35 +394,23 @@ func LoadFS(fsys fs.FS) (*Engine, error) {
 			return err
 		}
 		defer f.Close()
-		dec := yaml.NewDecoder(f)
-		for {
-			var doc yaml.Node
-			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
-				return nil
-			} else if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", p, err))
-				return nil
-			}
-			if len(doc.Content) == 1 && doc.Content[0].Tag == "!!null" {
-				continue // a trailing "---" yields an empty document
-			}
-			r, c, err := compileDoc(&doc)
-			switch {
-			case err != nil:
-				errs = append(errs, fmt.Errorf("%s: %w", p, err))
-			case r != nil:
-				r.Source = p
-				rules = append(rules, r)
-			default:
-				c.Source = p
-				cors = append(cors, c)
-			}
+		one, err := ParseAll(p, f)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", p, err))
 		}
+		set = set.Add(one)
+		return nil
 	})
-	if err = errors.Join(append(errs, err)...); err != nil {
+	return set, errors.Join(append(errs, err)...)
+}
+
+// LoadFS reads and links a rule directory.
+func LoadFS(fsys fs.FS) (*Engine, error) {
+	set, err := ReadFS(fsys)
+	if err != nil {
 		return nil, err
 	}
-	return NewEngine(rules, cors)
+	return NewEngine(set.Rules, set.Correlations)
 }
 
 func compileDoc(doc *yaml.Node) (*Rule, *Correlation, error) {

@@ -148,16 +148,25 @@ func TestAlertUpdateKeepsTriage(t *testing.T) {
 		}
 	}
 	must(s.Save(ctx, nil, []detect.Alert{a}, nil))
-	must(s.TriageAlert(ctx, "a", "investigating", "looking", "eve"))
+	must(s.UpdateAlerts(ctx, []string{"a"}, Change{Status: new("investigating"), Assignee: new("eve"), Comment: "looking"}, "eve"))
 	a.Count = 9
 	must(s.Save(ctx, nil, []detect.Alert{a}, nil))
 	got, err := s.Alert(ctx, "a")
 	must(err)
-	if got.Count != 9 || got.Status != "investigating" || got.Note != "looking" {
+	if got.Count != 9 || got.Status != "investigating" || got.Assignee != "eve" {
 		t.Errorf("got %+v", got)
 	}
-	if err := s.TriageAlert(ctx, "nope", "open", "", ""); err != ErrNotFound {
+	if err := s.UpdateAlerts(ctx, []string{"a", "nope"}, Change{Status: new("open")}, "eve"); err != ErrNotFound {
 		t.Errorf("err = %v", err)
+	}
+	if got, _ := s.Alert(ctx, "a"); got.Status != "investigating" {
+		t.Error("a failed bulk change was applied in part")
+	}
+	must(s.UpdateAlerts(ctx, []string{"a"}, Change{Status: new("investigating")}, "eve")) // no change, no history
+	h, err := s.History(ctx, []string{"a"})
+	must(err)
+	if len(h) != 3 || h[0].Kind != "status" || h[1].Kind != "assign" || h[2].Text != "looking" || h[2].Actor != "eve" {
+		t.Errorf("history = %+v", h)
 	}
 	st, err := s.Stats(ctx, t0.Add(-time.Hour), t0.Add(time.Hour), 4)
 	must(err)
@@ -226,7 +235,10 @@ func TestUpgradeFromEarlierVersion(t *testing.T) {
 	if _, err := db.Exec(`CREATE TABLE tokens (id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
 		INSERT INTO tokens(name,hash,created) VALUES('old','h',1);
 		CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, password TEXT NOT NULL, role TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
-		INSERT INTO users(name,password,role,created) VALUES('ayse','p','admin',1)`); err != nil {
+		INSERT INTO users(name,password,role,created) VALUES('ayse','p','admin',1);
+		CREATE TABLE alerts (id TEXT PRIMARY KEY, rule_id TEXT NOT NULL, title TEXT NOT NULL, level TEXT NOT NULL, kind TEXT NOT NULL, tags TEXT NOT NULL, host TEXT NOT NULL, entity TEXT NOT NULL,
+			first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, count INTEGER NOT NULL, event_ids TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+		INSERT INTO alerts VALUES('a1','r','T','high','rule','[]','h','{}',1,2,1,'[]','resolved','was a drill','ayse')`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -241,6 +253,12 @@ func TestUpgradeFromEarlierVersion(t *testing.T) {
 		}
 		if u, err := s.UserByName(context.Background(), "ayse"); err != nil || u.MFA || u.Password != "p" {
 			t.Errorf("user = %+v, %v", u, err)
+		}
+		if h, err := s.History(ctx, []string{"a1"}); err != nil || len(h) != 1 || h[0].Text != "was a drill" || h[0].Actor != "ayse" {
+			t.Errorf("notes = %+v, %v", h, err)
+		}
+		if a, err := s.Alert(ctx, "a1"); err != nil || a.Status != "resolved" {
+			t.Errorf("alert = %+v, %v", a, err)
 		}
 		s.Close()
 	}
@@ -276,5 +294,62 @@ func TestAuthenticatorSecretIsEncrypted(t *testing.T) {
 		if ok, err := s.UseMFAStep(ctx, a.ID, c.step); err != nil || ok != c.want {
 			t.Errorf("step %d: %v %v", c.step, ok, err)
 		}
+	}
+}
+
+func TestBackupIsUsable(t *testing.T) {
+	t.Parallel()
+	data, to := t.TempDir(), filepath.Join(t.TempDir(), "copy")
+	s, err := Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close() // the server keeps running during the backup
+	seed(t, s)
+	if err := s.Audit(ctx, "a", "b", "c", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := Backup(ctx, data, to); err != nil {
+		t.Fatal(err)
+	}
+	if err := Backup(ctx, data, to); err == nil {
+		t.Error("an existing backup was overwritten")
+	}
+	b, err := Open(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if got := find(t, b, ""); got != "123" {
+		t.Errorf("events = %s", got)
+	}
+	if n, _, err := b.VerifyAudit(ctx); n != 1 || err != nil {
+		t.Errorf("audit: %d, %v", n, err)
+	}
+	if hs, err := b.Hosts(ctx); err != nil || len(hs) != 3 || hs[0].Events != 1 || hs[0].Product != "linux" {
+		t.Errorf("hosts = %+v, %v", hs, err)
+	}
+}
+
+func TestResolvedAlertsExpire(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	for _, id := range []string{"open", "done"} {
+		if err := s.Save(ctx, nil, []detect.Alert{{ID: id, FirstSeen: t0, LastSeen: t0}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UpdateAlerts(ctx, []string{"done"}, Change{Status: new("resolved"), Comment: "x"}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeAlerts(ctx, t0.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	as, err := s.Alerts(ctx, AlertQuery{Limit: 10})
+	if err != nil || len(as) != 1 || as[0].ID != "open" {
+		t.Errorf("alerts = %+v, %v", as, err)
+	}
+	if h, _ := s.History(ctx, []string{"done"}); len(h) != 0 {
+		t.Error("history outlived its alert")
 	}
 }

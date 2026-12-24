@@ -9,18 +9,15 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"nazar/internal/auth"
 	"nazar/internal/event"
-	"nazar/internal/incident"
 	"nazar/internal/parse"
 	"nazar/internal/pipeline"
 	"nazar/internal/query"
-	"nazar/internal/sigma"
 	"nazar/internal/store"
 )
 
@@ -93,6 +90,7 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 		from.Offsets = append(from.Offsets, at)
 	}
 	from.End = next
+	s.touch(tok, now)
 	stored, err := s.pipe.SubmitFrom(evs, from)
 	switch {
 	case errors.Is(err, pipeline.ErrFull):
@@ -114,6 +112,18 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 		return r.Context().Err()
 	}
 	return reply(w, http.StatusAccepted, map[string]int{"accepted": len(evs), "unparsed": unparsed})
+}
+
+// touch notes when a sender was last active, at most every ten seconds per sender.
+func (s *Server) touch(tok string, now time.Time) {
+	hash := auth.HashToken(tok)
+	if last, ok := s.active.Load(hash); ok && now.Sub(last.(time.Time)) < 10*time.Second {
+		return
+	}
+	s.active.Store(hash, now)
+	if err := s.store.TouchToken(context.Background(), hash, now); err != nil {
+		slog.Error("sender activity not stored", "err", err)
+	}
 }
 
 var streamFormat = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -209,68 +219,6 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request, _ store.User) err
 		"queue": s.pipe.Depth(), "evicted": s.pipe.Detector().Evicted(), "uptime_seconds": int(time.Since(s.started).Seconds())}})
 }
 
-func (s *Server) alerts(w http.ResponseWriter, r *http.Request, _ store.User) error {
-	q := r.URL.Query()
-	as, err := s.store.Alerts(r.Context(), q.Get("status"), q.Get("level"), limit(r, 100, 500))
-	if err != nil {
-		return err
-	}
-	return reply(w, http.StatusOK, map[string]any{"alerts": as})
-}
-
-const incidentAlerts = 5000
-
-func (s *Server) incidents(w http.ResponseWriter, r *http.Request, _ store.User) error {
-	from, _, err := window(r)
-	if err != nil {
-		return err
-	}
-	as, err := s.store.AlertsSince(r.Context(), from, incidentAlerts)
-	if err != nil {
-		return err
-	}
-	return reply(w, http.StatusOK, map[string]any{"incidents": incident.Group(as), "stages": incident.Stages, "truncated": len(as) == incidentAlerts})
-}
-
-func (s *Server) alert(w http.ResponseWriter, r *http.Request, _ store.User) error {
-	a, err := s.store.Alert(r.Context(), r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	evs, err := s.store.EventsByID(r.Context(), a.EventIDs)
-	if err != nil {
-		return err
-	}
-	return reply(w, http.StatusOK, map[string]any{"alert": a, "events": evs})
-}
-
-func (s *Server) triage(w http.ResponseWriter, r *http.Request, u store.User) error {
-	var in struct{ Status, Note string }
-	if err := body(w, r, &in); err != nil {
-		return err
-	}
-	if !slices.Contains(store.AlertStatuses, in.Status) || len(in.Note) > 4000 {
-		return fail(http.StatusBadRequest, "invalid status or note")
-	}
-	id := r.PathValue("id")
-	if err := s.store.TriageAlert(r.Context(), id, in.Status, in.Note, u.Name); err != nil {
-		return err
-	}
-	if err := s.store.Audit(r.Context(), u.Name, "alert.triage", id, in.Status, s.clientIP(r)); err != nil {
-		return err
-	}
-	a, err := s.store.Alert(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	return reply(w, http.StatusOK, a)
-}
-
-func (s *Server) rules(w http.ResponseWriter, _ *http.Request, _ store.User) error {
-	e := s.pipe.Detector().Engine()
-	return reply(w, http.StatusOK, map[string]any{"rules": e.Rules, "correlations": e.Correlations})
-}
-
 func (s *Server) mutes(w http.ResponseWriter, r *http.Request, _ store.User) error {
 	ms, err := s.store.Mutes(r.Context())
 	if err != nil {
@@ -326,50 +274,6 @@ func (s *Server) deleteMute(w http.ResponseWriter, r *http.Request, u store.User
 		return err
 	}
 	return reply(w, http.StatusOK, struct{}{})
-}
-
-const backtestEvents = 50_000
-
-// testRule compiles a draft rule and replays stored events through it without raising alerts.
-func (s *Server) testRule(w http.ResponseWriter, r *http.Request, u store.User) error {
-	var in struct{ Rule string }
-	if err := body(w, r, &in); err != nil {
-		return err
-	}
-	rule, err := sigma.Parse([]byte(in.Rule))
-	if err != nil {
-		return fail(http.StatusUnprocessableEntity, err.Error())
-	}
-	e, err := sigma.NewEngine([]*sigma.Rule{rule}, nil)
-	if err != nil {
-		return fail(http.StatusUnprocessableEntity, err.Error())
-	}
-	from, to, err := window(r)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), requestTime)
-	defer cancel()
-	scanned, matched, cursor := 0, 0, ""
-	samples := []*event.Event{}
-	for scanned < backtestEvents {
-		page, next, err := s.store.Events(ctx, store.Search{Filter: query.Filter{SQL: "1"}, From: from, To: to, Cursor: cursor, Limit: 5000})
-		if err != nil {
-			return errors.Join(err, ctx.Err())
-		}
-		for _, ev := range page {
-			if len(e.Match(ev)) > 0 {
-				if matched++; len(samples) < 20 {
-					samples = append(samples, ev)
-				}
-			}
-		}
-		scanned += len(page)
-		if cursor = next; cursor == "" {
-			break
-		}
-	}
-	return reply(w, http.StatusOK, map[string]any{"rule": rule, "scanned": scanned, "matched": matched, "truncated": cursor != "", "samples": samples})
 }
 
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, _ store.User) error {

@@ -162,3 +162,10 @@ func (l *Limiter) Reset(key string) {
 	delete(l.hits, key)
 	l.mu.Unlock()
 }
+
+// SetupCode returns a random code that is short enough to copy by hand: 60 bits, and guesses
+// are rate limited.
+func SetupCode() string {
+	c := rand.Text()
+	return c[:4] + "-" + c[4:8] + "-" + c[8:12]
+}

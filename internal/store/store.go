@@ -47,9 +47,33 @@ CREATE TABLE IF NOT EXISTS alerts (
 	tags TEXT NOT NULL, host TEXT NOT NULL, entity TEXT NOT NULL,
 	first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, count INTEGER NOT NULL,
 	event_ids TEXT NOT NULL,
-	status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
+	status TEXT NOT NULL DEFAULT 'open', assignee TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS alerts_seen ON alerts(last_seen);
+CREATE TABLE IF NOT EXISTS activity (
+	id INTEGER PRIMARY KEY,
+	alert_id TEXT NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+	ts INTEGER NOT NULL,
+	actor TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS activity_alert ON activity(alert_id);
+CREATE TABLE IF NOT EXISTS hosts (
+	name TEXT PRIMARY KEY COLLATE NOCASE,
+	product TEXT NOT NULL,
+	first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, events INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS searches (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL, query TEXT NOT NULL, created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS custom_rules (
+	id TEXT PRIMARY KEY,
+	source TEXT NOT NULL, updated_by TEXT NOT NULL, updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS disabled_rules (
+	id TEXT PRIMARY KEY,
+	disabled_by TEXT NOT NULL, ts INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS streams (
 	id TEXT PRIMARY KEY,
 	position INTEGER NOT NULL,
@@ -84,7 +108,8 @@ CREATE TABLE IF NOT EXISTS tokens (
 	created INTEGER NOT NULL,
 	revoked INTEGER NOT NULL DEFAULT 0,
 	heartbeat INTEGER NOT NULL DEFAULT 0,
-	silent INTEGER NOT NULL DEFAULT 0
+	silent INTEGER NOT NULL DEFAULT 0,
+	last_event INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS audit (
 	seq INTEGER PRIMARY KEY,
@@ -158,6 +183,7 @@ func Open(dir string) (*Store, error) {
 // upgrade adds columns that databases from earlier versions lack.
 func upgrade(db *sql.DB) error {
 	for _, c := range [][3]string{{"tokens", "heartbeat", "INTEGER NOT NULL DEFAULT 0"}, {"tokens", "silent", "INTEGER NOT NULL DEFAULT 0"},
+		{"tokens", "last_event", "INTEGER NOT NULL DEFAULT 0"}, {"alerts", "assignee", "TEXT NOT NULL DEFAULT ''"},
 		{"users", "totp", "TEXT NOT NULL DEFAULT ''"}, {"users", "totp_step", "INTEGER NOT NULL DEFAULT 0"}} {
 		var n int
 		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, c[0], c[1]).Scan(&n); err != nil {
@@ -169,7 +195,17 @@ func upgrade(db *sql.DB) error {
 			}
 		}
 	}
-	return nil
+	// Earlier versions kept one note per alert. It becomes the first comment.
+	var notes int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('alerts') WHERE name='note'`).Scan(&notes); err != nil || notes == 0 {
+		return err
+	}
+	_, err := db.Exec(`BEGIN;
+		INSERT INTO activity(alert_id,ts,actor,kind,text) SELECT id,last_seen,updated_by,'comment',note FROM alerts WHERE note<>'';
+		ALTER TABLE alerts DROP COLUMN note;
+		ALTER TABLE alerts DROP COLUMN updated_by;
+		COMMIT`)
+	return err
 }
 
 func (s *Store) Close() error { return errors.Join(s.r.Close(), s.w.Close()) }
@@ -204,6 +240,35 @@ func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Al
 		}
 		if _, err := ins.ExecContext(ctx, e.ID, e.Time.UnixMicro(), e.Received.UnixMicro(),
 			e.Source.Product, e.Source.Service, e.Source.Category, e.Host, e.Message, string(f)); err != nil {
+			return err
+		}
+	}
+	hosts := map[string]*HostRecord{}
+	for _, e := range evs {
+		if e.Host == "" {
+			continue
+		}
+		h := hosts[e.Host]
+		if h == nil {
+			h = &HostRecord{FirstSeen: e.Time, LastSeen: e.Time}
+			hosts[e.Host] = h
+		}
+		h.Events++
+		if e.Time.Before(h.FirstSeen) {
+			h.FirstSeen = e.Time
+		}
+		if !e.Time.Before(h.LastSeen) {
+			h.LastSeen = e.Time
+			if e.Source.Product != "nazar" { // events about a machine do not say what it runs
+				h.Product = e.Source.Product
+			}
+		}
+	}
+	for name, h := range hosts {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO hosts(name,product,first_seen,last_seen,events) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
+			product=CASE WHEN excluded.product='' THEN product ELSE excluded.product END,
+			first_seen=min(first_seen,excluded.first_seen), last_seen=max(last_seen,excluded.last_seen), events=events+excluded.events`,
+			name, h.Product, h.FirstSeen.UnixMicro(), h.LastSeen.UnixMicro(), h.Events); err != nil {
 			return err
 		}
 	}
@@ -326,18 +391,17 @@ func (s *Store) EventsByID(ctx context.Context, ids []string) ([]*event.Event, e
 // StoredAlert adds triage state to a detection.
 type StoredAlert struct {
 	detect.Alert
-	Status    string `json:"status"`
-	Note      string `json:"note"`
-	UpdatedBy string `json:"updated_by"`
+	Status   string `json:"status"`
+	Assignee string `json:"assignee"`
 }
 
-const alertCols = `id,rule_id,title,level,kind,tags,host,entity,first_seen,last_seen,count,event_ids,status,note,updated_by`
+const alertCols = `id,rule_id,title,level,kind,tags,host,entity,first_seen,last_seen,count,event_ids,status,assignee`
 
 func scanAlert(rows interface{ Scan(...any) error }) (StoredAlert, error) {
 	var a StoredAlert
 	var tags, entity, ids []byte
 	var first, last int64
-	err := rows.Scan(&a.ID, &a.RuleID, &a.Title, &a.Level, &a.Kind, &tags, &a.Host, &entity, &first, &last, &a.Count, &ids, &a.Status, &a.Note, &a.UpdatedBy)
+	err := rows.Scan(&a.ID, &a.RuleID, &a.Title, &a.Level, &a.Kind, &tags, &a.Host, &entity, &first, &last, &a.Count, &ids, &a.Status, &a.Assignee)
 	if err != nil {
 		return a, err
 	}
@@ -345,27 +409,52 @@ func scanAlert(rows interface{ Scan(...any) error }) (StoredAlert, error) {
 	return a, errors.Join(json.Unmarshal(tags, &a.Tags), json.Unmarshal(entity, &a.Entity), json.Unmarshal(ids, &a.EventIDs))
 }
 
-// Alerts lists alerts, newest first. Empty status or level means any.
-func (s *Store) Alerts(ctx context.Context, status, level string, limit int) ([]StoredAlert, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE (?1='' OR status=?1) AND (?2='' OR level=?2) ORDER BY last_seen DESC, id LIMIT ?3`, status, level, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []StoredAlert{}
-	for rows.Next() {
-		a, err := scanAlert(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+// AlertQuery selects alerts. Empty fields match everything.
+type AlertQuery struct {
+	Status   string // a status, or "active" for open and investigating
+	Level    string
+	Rule     string // rule ID
+	Assignee string // a user name, or "none"
+	Text     string // part of the title or of an entity value
+	From, To time.Time
+	Limit    int
 }
 
-// AlertsSince returns up to limit of the newest alerts seen at or after a time.
-func (s *Store) AlertsSince(ctx context.Context, from time.Time, limit int) ([]StoredAlert, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE last_seen>=? ORDER BY last_seen DESC, id LIMIT ?`, from.UnixMicro(), limit)
+// Alerts lists alerts, newest first.
+func (s *Store) Alerts(ctx context.Context, q AlertQuery) ([]StoredAlert, error) {
+	where, args := []string{"1"}, []any{}
+	add := func(cond string, a ...any) { where, args = append(where, cond), append(args, a...) }
+	switch q.Status {
+	case "":
+	case "active":
+		add("status IN ('open','investigating')")
+	default:
+		add("status=?", q.Status)
+	}
+	if q.Level != "" {
+		add("level=?", q.Level)
+	}
+	if q.Rule != "" {
+		add("rule_id=?", q.Rule)
+	}
+	switch q.Assignee {
+	case "":
+	case "none":
+		add("assignee=''")
+	default:
+		add("assignee=? COLLATE NOCASE", q.Assignee)
+	}
+	if q.Text != "" {
+		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q.Text) + "%"
+		add(`(title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(entity) WHERE value LIKE ? ESCAPE '\'))`, like, like)
+	}
+	if !q.From.IsZero() {
+		add("last_seen>=?", q.From.UnixMicro())
+	}
+	if !q.To.IsZero() {
+		add("first_seen<?", q.To.UnixMicro())
+	}
+	rows, err := s.r.QueryContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE `+strings.Join(where, " AND ")+` ORDER BY last_seen DESC, id LIMIT ?`, append(args, q.Limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -392,10 +481,6 @@ func (s *Store) Alert(ctx context.Context, id string) (StoredAlert, error) {
 // AlertStatuses are the allowed triage states.
 var AlertStatuses = []string{"open", "investigating", "resolved", "false_positive"}
 
-func (s *Store) TriageAlert(ctx context.Context, id, status, note, by string) error {
-	return affected(s.w.ExecContext(ctx, `UPDATE alerts SET status=?, note=?, updated_by=? WHERE id=?`, status, note, by, id))
-}
-
 func affected(res sql.Result, err error) error {
 	if err != nil {
 		return err
@@ -404,6 +489,12 @@ func affected(res sql.Result, err error) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// PurgeAlerts deletes finished alerts older than the cutoff. Unresolved ones are kept.
+func (s *Store) PurgeAlerts(ctx context.Context, before time.Time) error {
+	_, err := s.w.ExecContext(ctx, `DELETE FROM alerts WHERE last_seen<? AND status IN ('resolved','false_positive')`, before.UnixMicro())
+	return err
 }
 
 // Purge deletes events and idle streams older than the cutoff in small batches so ingestion is not stalled.

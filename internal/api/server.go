@@ -11,12 +11,14 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nazar/internal/auth"
 	"nazar/internal/detect"
 	"nazar/internal/event"
 	"nazar/internal/pipeline"
+	"nazar/internal/ruleset"
 	"nazar/internal/store"
 	"nazar/web"
 )
@@ -34,12 +36,15 @@ type Config struct {
 	SecureCookies  bool           // set when served over TLS, directly or through a proxy
 	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed
 	Forward        func([]detect.Alert)
+	SetupCode      string // allows creating the first administrator
 }
 
 type Server struct {
 	cfg                  Config
 	store                *store.Store
 	pipe                 *pipeline.Pipeline
+	manager              *ruleset.Manager
+	active               sync.Map // token hash -> time of the last batch
 	hub                  *hub
 	byIP, byUser, byCode *auth.Limiter
 	handler              http.Handler
@@ -60,6 +65,8 @@ func New(cfg Config, st *store.Store) *Server {
 	mux.HandleFunc("POST /api/v1/ingest", wrap(s.ingest))
 	mux.HandleFunc("POST /api/v1/login", wrap(s.login))
 	mux.HandleFunc("POST /api/v1/heartbeat", wrap(s.heartbeat))
+	mux.HandleFunc("GET /api/v1/setup", wrap(s.setupState))
+	mux.HandleFunc("POST /api/v1/setup", wrap(s.setup))
 
 	route := func(pattern string, need auth.Role, h func(http.ResponseWriter, *http.Request, store.User) error) {
 		mux.HandleFunc(pattern, wrap(func(w http.ResponseWriter, r *http.Request) error {
@@ -84,12 +91,24 @@ func New(cfg Config, st *store.Store) *Server {
 	route("GET /api/v1/alerts", auth.Viewer, s.alerts)
 	route("GET /api/v1/incidents", auth.Viewer, s.incidents)
 	route("GET /api/v1/alerts/{id}", auth.Viewer, s.alert)
-	route("PATCH /api/v1/alerts/{id}", auth.Analyst, s.triage)
+	route("PATCH /api/v1/alerts", auth.Analyst, s.updateAlerts)
+	route("GET /api/v1/incidents/{id}", auth.Viewer, s.incident)
+	route("GET /api/v1/people", auth.Viewer, s.people)
+	route("GET /api/v1/assets", auth.Viewer, s.assets)
+	route("GET /api/v1/assets/{kind}", auth.Viewer, s.asset)
+	route("GET /api/v1/events/summary", auth.Viewer, s.summary)
+	route("GET /api/v1/searches", auth.Viewer, s.searches)
+	route("POST /api/v1/searches", auth.Analyst, s.saveSearch)
+	route("DELETE /api/v1/searches/{id}", auth.Analyst, s.deleteSearch)
 	route("GET /api/v1/mutes", auth.Viewer, s.mutes)
 	route("POST /api/v1/mutes", auth.Analyst, s.addMute)
 	route("DELETE /api/v1/mutes/{id}", auth.Analyst, s.deleteMute)
 	route("GET /api/v1/rules", auth.Viewer, s.rules)
+	route("GET /api/v1/rules/{id}", auth.Viewer, s.rule)
 	route("POST /api/v1/rules/test", auth.Analyst, s.testRule)
+	route("POST /api/v1/rules", auth.Admin, s.saveRule)
+	route("DELETE /api/v1/rules/{id}", auth.Admin, s.deleteRule)
+	route("PUT /api/v1/rules/{id}/enabled", auth.Admin, s.switchRule)
 	route("GET /api/v1/stream", auth.Viewer, s.stream)
 	route("GET /api/v1/audit", auth.Admin, s.audit)
 	route("GET /api/v1/tokens", auth.Admin, s.tokens)
@@ -106,8 +125,11 @@ func New(cfg Config, st *store.Store) *Server {
 	return s
 }
 
-// Attach connects the pipeline, which itself needs Notify.
-func (s *Server) Attach(p *pipeline.Pipeline) { s.pipe = p }
+// Attach connects the pipeline, which itself needs Notify, and the rules it runs.
+func (s *Server) Attach(p *pipeline.Pipeline, m *ruleset.Manager) {
+	s.pipe, s.manager = p, m
+	m.Use(p)
+}
 
 // Notify pushes alerts to connected browsers and to the webhook, if there is one.
 func (s *Server) Notify(a []detect.Alert) {

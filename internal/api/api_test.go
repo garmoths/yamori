@@ -22,7 +22,7 @@ import (
 	"nazar/internal/auth"
 	"nazar/internal/detect"
 	"nazar/internal/pipeline"
-	"nazar/internal/sigma"
+	"nazar/internal/ruleset"
 	"nazar/internal/store"
 )
 
@@ -45,13 +45,14 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := sigma.LoadFS(fstest.MapFS{"r.yml": {Data: []byte("title: SSH failure\nid: r\nlevel: high\nlogsource: {service: sshd}\ndetection: {s: {outcome: failure}, condition: s}\n")}})
+	files := fstest.MapFS{"r.yml": {Data: []byte("title: SSH failure\nid: r\nlevel: high\nlogsource: {service: sshd}\ndetection: {s: {outcome: failure}, condition: s}\n")}}
+	m, e, err := ruleset.Load(context.Background(), files, st)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := New(Config{}, st)
 	p := pipeline.New(detect.New(e), st, 100, srv.Notify)
-	srv.Attach(p)
+	srv.Attach(p, m)
 	hs := httptest.NewServer(srv)
 	hash := testHash()
 	for _, role := range []string{"viewer", "analyst", "admin"} {
@@ -139,12 +140,16 @@ func TestAuthorizationMatrix(t *testing.T) {
 	}{
 		{"GET", "/api/v1/me", "", auth.Viewer}, {"GET", "/api/v1/stats", "", auth.Viewer}, {"GET", "/api/v1/events", "", auth.Viewer},
 		{"GET", "/api/v1/alerts", "", auth.Viewer}, {"GET", "/api/v1/alerts/x", "", auth.Viewer}, {"GET", "/api/v1/rules", "", auth.Viewer}, {"GET", "/api/v1/incidents", "", auth.Viewer},
-		{"PATCH", "/api/v1/alerts/x", `{"status":"open"}`, auth.Analyst}, {"POST", "/api/v1/rules/test", `{}`, auth.Analyst},
+		{"PATCH", "/api/v1/alerts", `{"ids":["x"],"status":"open"}`, auth.Analyst}, {"POST", "/api/v1/rules/test", `{}`, auth.Analyst},
 		{"GET", "/api/v1/mutes", "", auth.Viewer}, {"POST", "/api/v1/mutes", `{}`, auth.Analyst}, {"DELETE", "/api/v1/mutes/99", "", auth.Analyst},
 		{"GET", "/api/v1/audit", "", auth.Admin}, {"GET", "/api/v1/tokens", "", auth.Admin}, {"POST", "/api/v1/tokens", `{}`, auth.Admin},
 		{"DELETE", "/api/v1/tokens/99", "", auth.Admin}, {"GET", "/api/v1/users", "", auth.Admin}, {"POST", "/api/v1/users", `{}`, auth.Admin},
 		{"DELETE", "/api/v1/users/99/mfa", "", auth.Admin}, {"POST", "/api/v1/me/password", `{}`, auth.Viewer},
 		{"POST", "/api/v1/me/mfa/new", "", auth.Viewer}, {"POST", "/api/v1/me/mfa", `{}`, auth.Viewer}, {"DELETE", "/api/v1/me/mfa", `{}`, auth.Viewer},
+		{"GET", "/api/v1/incidents/x", "", auth.Viewer}, {"GET", "/api/v1/people", "", auth.Viewer}, {"GET", "/api/v1/assets?kind=host", "", auth.Viewer},
+		{"GET", "/api/v1/assets/host?name=x", "", auth.Viewer}, {"GET", "/api/v1/events/summary", "", auth.Viewer}, {"GET", "/api/v1/searches", "", auth.Viewer},
+		{"POST", "/api/v1/searches", `{}`, auth.Analyst}, {"DELETE", "/api/v1/searches/99", "", auth.Analyst}, {"GET", "/api/v1/rules/x", "", auth.Viewer},
+		{"POST", "/api/v1/rules", `{}`, auth.Admin}, {"DELETE", "/api/v1/rules/x", "", auth.Admin}, {"PUT", "/api/v1/rules/x/enabled", `{}`, auth.Admin},
 		{"PUT", "/api/v1/users/99", `{"role":"viewer"}`, auth.Admin},
 	} {
 		for role, cl := range clients {
@@ -178,13 +183,13 @@ func TestIngestToAlertToTriage(t *testing.T) {
 		t.Fatalf("alerts: %s", b)
 	}
 	id := list.Alerts[0].ID
-	if code, b = an.do("PATCH", "/api/v1/alerts/"+id, `{"status":"resolved","note":"blocked"}`); code != 200 || !strings.Contains(b, `"updated_by":"analyst"`) {
+	if code, b = an.do("PATCH", "/api/v1/alerts", `{"ids":["`+id+`"],"status":"resolved","assignee":"Analyst","comment":"blocked"}`); code != 200 {
 		t.Errorf("triage: %d %s", code, b)
 	}
-	if code, _ = an.do("PATCH", "/api/v1/alerts/"+id, `{"status":"pwned"}`); code != 400 {
+	if code, _ = an.do("PATCH", "/api/v1/alerts", `{"ids":["`+id+`"],"status":"pwned"}`); code != 400 {
 		t.Errorf("invalid status: %d", code)
 	}
-	if _, b = an.do("GET", "/api/v1/alerts/"+id, ""); !strings.Contains(b, "Failed password for root") {
+	if _, b = an.do("GET", "/api/v1/alerts/"+id, ""); !strings.Contains(b, "Failed password for root") || !strings.Contains(b, `"assignee":"analyst"`) || !strings.Contains(b, `"text":"blocked"`) {
 		t.Errorf("evidence missing: %s", b)
 	}
 	if _, b = an.do("GET", "/api/v1/events?q=service:unparsed", ""); !strings.Contains(b, "not syslog") {

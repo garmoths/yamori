@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -116,7 +118,8 @@ type Token struct {
 	Revoked bool      `json:"revoked"`
 
 	Heartbeat *time.Time `json:"heartbeat"` // nil if the sender has never given a sign of life
-	Silent    bool       `json:"silent"`    // the missing heartbeat has been reported
+	LastEvent *time.Time `json:"last_event"`
+	Silent    bool       `json:"silent"` // the missing heartbeat has been reported
 }
 
 func (s *Store) AddToken(ctx context.Context, name, hash string) error {
@@ -134,7 +137,7 @@ func (s *Store) TokenName(ctx context.Context, hash string) (name string, err er
 }
 
 func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT id,name,created,revoked,heartbeat,silent FROM tokens ORDER BY id DESC`)
+	rows, err := s.r.QueryContext(ctx, `SELECT id,name,created,revoked,heartbeat,silent,last_event FROM tokens ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -142,13 +145,17 @@ func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
 	out := []Token{}
 	for rows.Next() {
 		var t Token
-		var c, beat int64
-		if err := rows.Scan(&t.ID, &t.Name, &c, &t.Revoked, &beat, &t.Silent); err != nil {
+		var c, beat, last int64
+		if err := rows.Scan(&t.ID, &t.Name, &c, &t.Revoked, &beat, &t.Silent, &last); err != nil {
 			return nil, err
 		}
 		if beat > 0 {
 			at := time.UnixMicro(beat).UTC()
 			t.Heartbeat = &at
+		}
+		if last > 0 {
+			at := time.UnixMicro(last).UTC()
+			t.LastEvent = &at
 		}
 		t.Created = time.UnixMicro(c).UTC()
 		out = append(out, t)
@@ -183,4 +190,56 @@ func (s *Store) MarkSilent(ctx context.Context, id int64, last time.Time) error 
 
 func (s *Store) RevokeToken(ctx context.Context, id int64) error {
 	return affected(s.w.ExecContext(ctx, `UPDATE tokens SET revoked=1 WHERE id=?`, id))
+}
+
+// HasUsers reports whether anyone can sign in yet.
+func (s *Store) HasUsers(ctx context.Context) (ok bool, err error) {
+	err = s.r.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users)`).Scan(&ok)
+	return ok, err
+}
+
+// AddFirstUser creates the first administrator. It returns ErrExists once there is any user,
+// also when two requests arrive at the same moment.
+func (s *Store) AddFirstUser(ctx context.Context, name, hash string) error {
+	res, err := s.w.ExecContext(ctx, `INSERT INTO users(name,password,role,created) SELECT ?,?,'admin',? WHERE NOT EXISTS (SELECT 1 FROM users)`,
+		name, hash, time.Now().UnixMicro())
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrExists
+	}
+	return nil
+}
+
+// Backup writes a consistent copy of the database and its keys to a new directory. It is safe
+// while the server runs.
+func Backup(ctx context.Context, data, to string) error {
+	if _, err := os.Stat(filepath.Join(data, "nazar.db")); err != nil {
+		return err
+	}
+	if err := os.Mkdir(to, 0o700); err != nil {
+		return err // also when it exists: an older backup is never overwritten
+	}
+	s, err := Open(data)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if _, err := s.w.ExecContext(ctx, `VACUUM INTO ?`, filepath.Join(to, "nazar.db")); err != nil {
+		return err
+	}
+	if err := os.Chmod(filepath.Join(to, "nazar.db"), 0o600); err != nil {
+		return err
+	}
+	for _, name := range []string{"audit.key", "secret.key"} {
+		b, err := os.ReadFile(filepath.Join(data, name))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(to, name), b, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }

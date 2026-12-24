@@ -27,6 +27,7 @@ type Correlation struct {
 	Threshold   int           `json:"threshold"`
 	Generate    bool          `json:"generate"` // referenced rules also alert on their own
 	Source      string        `json:"source"`
+	Text        string        `json:"-"`
 }
 
 const (
