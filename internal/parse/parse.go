@@ -28,10 +28,10 @@ var (
 // Func parses one line. now anchors formats that omit the year.
 type Func func(line string, now time.Time) (*event.Event, error)
 
-var formats = map[string]Func{"json": JSON, "syslog": Syslog, "nginx": Nginx, "journald": Journald, "auditd": Auditd, "cloudtrail": CloudTrail, "network": Device}
+var formats = map[string]Func{"json": JSON, "syslog": Syslog, "nginx": Nginx, "journald": Journald, "auditd": Auditd, "cloudtrail": CloudTrail, "network": Device, "windows": Windows}
 
 // Names lists the formats for help texts.
-const Names = "syslog, journald, auditd, nginx, network, cloudtrail or json"
+const Names = "syslog, journald, auditd, nginx, windows, network, cloudtrail or json"
 
 // Lookup returns the parser for a format name.
 func Lookup(format string) (Func, bool) { f, ok := formats[format]; return f, ok }
@@ -61,6 +61,12 @@ func Line(format, line string, now time.Time) (*event.Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	Finish(ev, now)
+	return ev, nil
+}
+
+// Finish fills in the envelope of a parsed event and corrects impossible times.
+func Finish(ev *event.Event, now time.Time) {
 	ev.ID, ev.Received = event.NewID(), now.UTC()
 	if ev.Time.IsZero() {
 		ev.Time = now
@@ -71,7 +77,6 @@ func Line(format, line string, now time.Time) (*event.Event, error) {
 		ev.Time = now
 	}
 	ev.Time = ev.Time.UTC()
-	return ev, nil
 }
 
 // JSON parses an object. The reserved key "logsource" selects routing; time and host

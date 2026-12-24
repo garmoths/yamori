@@ -30,6 +30,7 @@ jobs:
       matrix:
         include:
           - { pkg: ./internal/parse, name: FuzzLine }
+          - { pkg: ./internal/evtx, name: FuzzRead }
           - { pkg: ./internal/sigma, name: FuzzParse }
           - { pkg: ./internal/store, name: FuzzQuery }
           - { pkg: ./internal/enrich, name: FuzzLists }

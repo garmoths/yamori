@@ -1,10 +1,13 @@
 package api
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"nazar/internal/detect"
@@ -28,6 +31,7 @@ type ruleInfo struct {
 	Correlation    string           `json:"correlation,omitempty"` // its type
 	Uses           []string         `json:"uses,omitempty"`
 	Source         string           `json:"source"`
+	Pack           string           `json:"pack,omitempty"` // extra rules it belongs to
 	Custom         bool             `json:"custom"`
 	Enabled        bool             `json:"enabled"`
 	DisabledBy     string           `json:"disabled_by,omitempty"`
@@ -64,16 +68,27 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request, _ store.User) err
 	}
 	for _, x := range e.Rules {
 		add(ruleInfo{ID: x.ID, Title: x.Title, Name: x.Name, Description: x.Description, Level: x.Level, Tags: x.Tags,
-			FalsePositives: x.FalsePositives, LogSource: &x.LogSource, Source: x.Source})
+			FalsePositives: x.FalsePositives, LogSource: &x.LogSource, Source: x.Source, Pack: x.Pack})
 	}
 	for _, x := range e.Correlations {
 		add(ruleInfo{ID: x.ID, Title: x.Title, Name: x.Name, Description: x.Description, Level: x.Level, Tags: x.Tags,
-			Correlation: x.Type, Uses: x.RuleIDs, Source: x.Source})
+			Correlation: x.Type, Uses: x.RuleIDs, Source: x.Source, Pack: x.Pack})
 	}
 	for id, p := range s.manager.Problems() {
 		out = append(out, ruleInfo{ID: id, Title: id, Level: "informational", Tags: []string{}, Source: "custom", Custom: true, Problem: p})
 	}
-	return reply(w, http.StatusOK, map[string]any{"rules": out})
+	// Thousands of rules make megabytes of text. Compressing is safe here, because nothing in
+	// the list is both secret and chosen by an attacker.
+	w.Header().Add("Vary", "Accept-Encoding")
+	if len(out) < 200 || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		return reply(w, http.StatusOK, map[string]any{"rules": out})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Encoding", "gzip")
+	gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+	json.NewEncoder(gz).Encode(map[string]any{"rules": out})
+	gz.Close()
+	return nil
 }
 
 // rule returns the text of one rule: as written for a custom one, normalized for the others.

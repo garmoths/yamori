@@ -27,6 +27,7 @@ type Correlation struct {
 	Threshold   int           `json:"threshold"`
 	Generate    bool          `json:"generate"` // referenced rules also alert on their own
 	Source      string        `json:"source"`
+	Pack        string        `json:"pack,omitempty"`
 	Text        string        `json:"-"`
 }
 
@@ -71,7 +72,7 @@ func compileCorrelation(doc *yaml.Node) (*Correlation, error) {
 	}
 	rc := raw.Correlation
 	c := &Correlation{ID: raw.ID, Title: raw.Title, Name: raw.Name, Description: strings.TrimSpace(raw.Description), Level: raw.Level,
-		Tags: raw.Tags, Type: rc.Type, Refs: rc.Rules, GroupBy: rc.GroupBy, Generate: rc.Generate}
+		Tags: canonicalTags(raw.Tags), Type: rc.Type, Refs: rc.Rules, GroupBy: rc.GroupBy, Generate: rc.Generate}
 	if len(c.Refs) == 0 {
 		return nil, errors.New("correlation lists no rules")
 	}

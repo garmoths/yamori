@@ -327,6 +327,7 @@ table.grid { width: 100%; border-collapse: collapse; }
 .testbar, .case-grid.even .chips { margin-bottom: 10px; min-height: 32px; }
 
 .lede { margin-bottom: 14px; }
+p.warn[role=status] { margin-bottom: 14px; }
 .matrix-scroll { overflow-x: auto; padding-bottom: 8px; }
 .matrix { display: grid; grid-template-columns: repeat(13, minmax(118px, 1fr)); gap: 6px; min-width: 1200px; }
 .matrix section { display: grid; gap: 6px; align-content: start; }

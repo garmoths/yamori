@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -47,6 +48,8 @@ func (c *ctx) fold(field, s string) string {
 	c.lower[field] = l
 	return l
 }
+
+func (c *ctx) message() string { return c.fold("\x00message", c.ev.Message) }
 
 // Text renders a scalar field value the way rules compare it.
 func Text(v any) string {
@@ -153,11 +156,14 @@ func (n fieldRefNode) eval(c *ctx) bool {
 type keywordNode struct{ p *pattern }
 
 func (k keywordNode) eval(c *ctx) bool {
-	if k.p.match(nil, c.ev.Message, c.fold("\x00message", c.ev.Message)) {
+	if k.p.match(nil, c.ev.Message, c.message()) {
 		return true
 	}
 	for name, v := range c.ev.Fields {
 		if s, ok := v.(string); ok && k.p.match(nil, s, c.fold(name, s)) {
+			return true
+		}
+		if list, ok := v.([]any); ok && anyElement(list, k.p) {
 			return true
 		}
 	}
@@ -302,7 +308,7 @@ func (m cmpMatcher) match(v any, _, _ string) bool {
 func compileField(key string, val *yaml.Node) (node, error) {
 	seg := strings.Split(key, "|")
 	field, mods := seg[0], seg[1:]
-	if field == "" {
+	if field == "" && !slices.Equal(mods, []string{"all"}) {
 		return nil, fmt.Errorf("empty field name in %q", key)
 	}
 	vals := []*yaml.Node{val}
@@ -311,6 +317,16 @@ func compileField(key string, val *yaml.Node) (node, error) {
 	}
 	if len(vals) == 0 {
 		return nil, fmt.Errorf("%s: no values", key)
+	}
+	if field == "" { // keywords that must all be present
+		var and andNode
+		for _, v := range vals {
+			if v.Kind != yaml.ScalarNode || v.Value == "" {
+				return nil, fmt.Errorf("%s: keywords must be text", key)
+			}
+			and = append(and, keywordNode{compilePattern("*"+v.Value+"*", false)})
+		}
+		return and, nil
 	}
 	var all, cased, negate bool
 	var wrap, op, flags string

@@ -32,6 +32,7 @@ import (
 
 type options struct {
 	addr, data, rules, cert, key, proxies string
+	extraRules                            string
 	webhookFile, webhookLevel             string
 	metrics, webDir                       string
 	syslog, syslogTLS, syslogAllow        string
@@ -47,6 +48,7 @@ func serve(args []string) error {
 	f.StringVar(&o.addr, "addr", "127.0.0.1:8787", "listen address")
 	f.StringVar(&o.data, "data", "data", "data directory")
 	f.StringVar(&o.rules, "rules", "", "rule directory (default: bundled rules); SIGHUP reloads it")
+	f.StringVar(&o.extraRules, "extra-rules", "", extraHelp)
 	f.StringVar(&o.cert, "tls-cert", "", "TLS certificate file")
 	f.StringVar(&o.key, "tls-key", "", "TLS key file")
 	f.StringVar(&o.proxies, "trusted-proxies", "", "comma separated CIDRs whose X-Forwarded-For is trusted")
@@ -97,7 +99,7 @@ func listen(o options) error {
 		return err
 	}
 	defer st.Close()
-	manager, engine, err := ruleset.Load(context.Background(), ruleFS(o.rules), st)
+	manager, engine, err := ruleset.Load(context.Background(), ruleFS(o.rules), st, paths(o.extraRules)...)
 	if err != nil {
 		return fmt.Errorf("rules: %w", err)
 	}
@@ -256,6 +258,7 @@ func retain(ctx context.Context, st *store.Store, keep, keepAlerts time.Duration
 func demo(args []string) error {
 	f := flag.NewFlagSet("demo", flag.ContinueOnError)
 	addr := f.String("addr", "127.0.0.1:8787", "listen address")
+	extra := f.String("extra-rules", "", extraHelp)
 	syslog := f.String("syslog-addr", "", "also receive syslog from this machine, for example on 127.0.0.1:5514")
 	webDir := f.String("web", "", "serve the interface from this directory instead of the built-in copy (for development)")
 	if err := f.Parse(args); err != nil {
@@ -289,7 +292,7 @@ func demo(args []string) error {
 	if err != nil {
 		return err
 	}
-	return listen(options{addr: *addr, syslog: *syslog, syslogAllow: "127.0.0.0/8", webDir: *webDir, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
+	return listen(options{addr: *addr, extraRules: *extra, syslog: *syslog, syslogAllow: "127.0.0.0/8", webDir: *webDir, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
 }
 
 func traffic(ctx context.Context, p *pipeline.Pipeline) {

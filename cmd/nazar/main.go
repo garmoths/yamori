@@ -18,6 +18,7 @@ import (
 
 	"nazar/internal/auth"
 	"nazar/internal/enrich"
+	"nazar/internal/ruleset"
 	"nazar/internal/sigma"
 	"nazar/internal/store"
 	"nazar/rules"
@@ -28,6 +29,7 @@ const usage = `Usage: nazar <command> [flags]
   serve          run the server
   demo           run with simulated traffic in a temporary directory
   ship           follow log files or the systemd journal and send them to a server
+  scan           check log files, such as Windows .evtx files, without a server
   user add       create an account (the password is read from the terminal or stdin)
   user reset-mfa turn off two-step login for someone who lost the phone
   token add      create an ingest token
@@ -55,6 +57,8 @@ func run(args []string) error {
 		return demo(args[1:])
 	case len(args) > 0 && args[0] == "ship":
 		return shipLogs(args[1:])
+	case len(args) > 0 && args[0] == "scan":
+		return scan(args[1:])
 	case cmd == "user add":
 		return userAdd(args[2:])
 	case cmd == "user reset-mfa":
@@ -246,13 +250,31 @@ func ruleFS(dir string) fs.FS {
 	return os.DirFS(dir)
 }
 
+const extraHelp = "comma separated directories or .zip files with more Sigma rules, such as a SigmaHQ release"
+
+func paths(list string) []string {
+	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' })
+}
+
+func loadRules(dir, extra string) (*sigma.Engine, error) {
+	set, err := ruleset.Read(ruleFS(dir), paths(extra)...)
+	if err != nil {
+		return nil, err
+	}
+	return sigma.NewEngine(set.Rules, set.Correlations)
+}
+
 func rulesCheck(args []string) error {
 	f := flag.NewFlagSet("rules check", flag.ContinueOnError)
 	dir := f.String("rules", "", "rule directory (default: bundled rules)")
+	extra := f.String("extra-rules", "", extraHelp)
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	e, err := sigma.LoadFS(ruleFS(*dir))
+	if f.NArg() > 0 {
+		return fmt.Errorf("unexpected %q, name the directory with -rules", f.Arg(0))
+	}
+	e, err := loadRules(*dir, *extra)
 	if err != nil {
 		return err
 	}

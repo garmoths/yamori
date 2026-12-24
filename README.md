@@ -17,10 +17,12 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 ## What it does
 
 - **Collects** from servers with its own agent, and from firewalls, routers and switches over syslog (UDP, TCP or TLS).
-- **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
+- **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, Windows event logs, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
 - **Ships 49 rules** mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
+- **Loads community rules**: a whole [SigmaHQ](https://github.com/SigmaHQ/sigma) release works as it is, and Nazar points out the rule that causes most of the noise.
+- **Checks files without a server**: `nazar scan` runs every rule on Windows `.evtx` files or text logs.
 - **Knows bad addresses**: import any public feed of addresses, domains or file hashes. New log lines are checked as they arrive, stored ones on request.
 - **Supports a team**: alerts and incidents have an owner, a status and a work history. Machines, accounts and addresses are ranked by risk.
 - **Investigates**: a search language over all events, with counts per field.
@@ -49,11 +51,12 @@ flowchart LR
 
 ## Measured results
 
-On an Apple M2 with 8 cores, using simulated traffic:
+On an Apple M2 with 8 cores, using simulated traffic. [Public attack recordings](#tested-with-public-attack-recordings) follow below.
 
 | What | Result |
 |---|---|
 | Parse and evaluate all rules, one core | about 160,000 events/s |
+| The same with 3,340 rules (SigmaHQ and the bundled ones) | about 74,000 events/s |
 | HTTP to SQLite, 4 clients, 15 s, acknowledged after storage | about 21,700 events/s, 68 MB of memory |
 | The same with a threat list of 100,000 domains | about 20,700 events/s, 89 MB of memory |
 | Server killed 10 times with `kill -9` while an agent sends 600,000 lines | none lost, none duplicated |
@@ -66,6 +69,23 @@ On an Apple M2 with 8 cores, using simulated traffic:
 | False positives in 100,000 simulated benign events | 0 |
 
 The false positive figure only covers traffic from the bundled simulator. Expect to tune rules on real logs.
+
+### Tested with public attack recordings
+
+The [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) collection holds 278 Windows event log files, each recorded during an attack technique. They were checked with the 3,302 rules of SigmaHQ release r2026-07-01. Neither is part of this repository.
+
+| What | Result |
+|---|---|
+| Rules that load | 3,302 of 3,302 |
+| Records read by Nazar's own `.evtx` reader | 37,364, no errors |
+| Field values compared with the `evtx` library | 433,854, all equal apart from how dates are written |
+| Recordings with at least one alert of medium severity or higher | 201 of 278 (72%) |
+| The same with only the bundled rules | 28 of 278 (10%) |
+| 2,434 rules compared with pySigma and SQLite | 2,430 agree on every event |
+
+The four rules that differ were examined by hand. Each difference comes from the comparison: SQLite compares text case-sensitively, does not treat the text `3389` as the number, and sees lists as JSON text.
+
+An alert means that some rule fired, not that it named the exact technique. The bundled rules focus on Linux, web servers and networks, so load the community rules if you collect Windows logs. How many false alarms they raise on ordinary Windows machines was not measured. On the simulated web traffic, one community rule raised 4,915 false alarms in 100,000 events.
 
 ## Run it for real
 
@@ -110,6 +130,20 @@ CloudTrail delivers files with many records each. Split them into lines and ship
 jq -c '.Records[]' cloudtrail-file.json >> /var/spool/nazar/cloudtrail.json
 ```
 
+**Connect Windows machines** with a forwarder that writes JSON, such as Winlogbeat or NXLog, and ship its output file with `-format windows`. Sysmon events are recognized too. There is no Windows service for the agent yet.
+
+**Add community rules** by downloading a release from the SigmaHQ project and naming the file. The rules have their own license. A rule that Nazar cannot use is reported and left out:
+
+```bash
+./bin/nazar serve -extra-rules sigma_all_rules.zip
+```
+
+The same option works for `nazar scan`, which checks logs copied from a suspicious machine:
+
+```bash
+./bin/nazar scan -extra-rules sigma_all_rules.zip /evidence/logs
+```
+
 **Add threat lists** on the Threat lists page, or from a scheduled job. A download that contains no usable entry leaves the old list in place:
 
 ```bash
@@ -138,4 +172,4 @@ go test -race ./...
 node --test web/*.mjs
 ```
 
-One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The three rules about Nazar itself are tested against a running server. The parsers, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `nazar demo -web web/static` serves it from disk.
+One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The three rules about Nazar itself are tested against a running server. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `nazar demo -web web/static` serves it from disk.

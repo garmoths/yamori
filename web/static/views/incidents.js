@@ -34,6 +34,7 @@ function list({ params, go }) {
   const folded = new Set(JSON.parse(sessionStorage.getItem('folded') || '["done"]'));
   const groups = [
     ['open', 'New', (i) => i.alerts.some((a) => a.status === 'open')], ['investigating', 'Investigating', needsWork], ['done', 'Handled', () => true]];
+  const PAGE = 200, shown = {};
   const load = async () => {
     try {
       const r = await api(`/incidents?from=${since(range)}`);
@@ -41,11 +42,12 @@ function list({ params, go }) {
       if (!r.incidents.length) { fill(box, h('div', { class: 'panel' }, empty(t('No incidents in this period.'), t('Alerts that belong together appear here as one incident.')))); return; }
       fill(box, sorted.filter(([, , xs]) => xs.length).map(([id, name, xs]) => {
         const el = h('details', { class: 'panel fold', open: !folded.has(id) }, h('summary', {}, icon('chevron'), h('i', { class: `dot dot-${id}` }), t(name), h('span', { class: 'num dim' }, count(xs.length))),
-          h('ul', { class: 'incidents' }, xs.map((i) => h('li', {}, h('a', { href: `#/incidents/${i.id}` }, severity(i.level, false),
+          h('ul', { class: 'incidents' }, xs.slice(0, shown[id] || PAGE).map((i) => h('li', {}, h('a', { href: `#/incidents/${i.id}` }, severity(i.level, false),
             h('span', { class: 'grow' }, h('strong', {}, headline(i)), h('small', { class: 'mono' }, subtitle(i))),
             h('span', { class: 'path', title: i.stages.map(stageName).join(' → ') }, r.stages.map((s) => h('i', { class: i.stages.includes(s) ? 'on' : null })), h('span', { class: 'sr' }, i.stages.map(stageName).join(', '))),
             h('span', { class: 'dim num steps' }, `${count(i.alerts.length)} ${t(i.alerts.length === 1 ? 'alert' : 'alerts')}`), avatar(common(i.alerts.map((a) => a.assignee)) === '*' ? '' : i.alerts[0].assignee),
-            h('time', { class: 'dim num', title: stamp(i.last_seen) }, ago(i.last_seen)))))));
+            h('time', { class: 'dim num', title: stamp(i.last_seen) }, ago(i.last_seen)))))),
+          xs.length > (shown[id] || PAGE) && h('p', { class: 'pad' }, button(`${t('Load more')} (${count(shown[id] || PAGE)} / ${count(xs.length)})`, { onclick: () => { shown[id] = (shown[id] || PAGE) + PAGE; load(); } })));
         el.addEventListener('toggle', () => { el.open ? folded.delete(id) : folded.add(id); sessionStorage.setItem('folded', JSON.stringify([...folded])); });
         return el;
       }), r.truncated && h('p', { class: 'dim' }, t('Older alerts are not included.')));

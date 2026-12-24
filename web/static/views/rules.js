@@ -59,26 +59,46 @@ correlation:
 `],
 };
 
+const PAGE = 200; // community rule packs hold thousands
+
 export function rules(ctx) { return ctx.path[1] ? editor(ctx) : list(ctx); }
 
-function list({ params, user, go }) {
-  const show = params.get('show') || 'all', box = h('div', { class: 'panel' }, loading()), mutes = h('div');
-  const find = h('input', { type: 'search', class: 'field', placeholder: t('Filter by name or technique'), 'aria-label': t('Filter by name or technique'), oninput: () => draw() });
-  let all = [];
-  const tests = { all: () => true, custom: (r) => r.custom, off: (r) => !r.enabled, quiet: (r) => r.enabled && !r.quiet && !r.hits };
+function list({ params, user, go, changed }) {
+  const show = params.get('show') || 'all', box = h('div', { class: 'panel' }, loading()), mutes = h('div'), noisy = h('p', { class: 'warn', role: 'status', hidden: true });
+  const find = h('input', { type: 'search', class: 'field', placeholder: t('Filter by name or technique'), 'aria-label': t('Filter by name or technique'), oninput: () => { shown = PAGE; draw(); } });
+  let all = [], shown = PAGE;
+  const tests = { all: () => true, custom: (r) => r.custom, off: (r) => !r.enabled, quiet: (r) => r.enabled && !r.quiet && !r.hits, busy: (r) => r.hits > 0 };
   const draw = () => {
     const low = find.value.trim().toLowerCase();
-    const rows = all.filter(tests[show]).filter((r) => `${r.title} ${t(r.title)} ${r.tags.join(' ')} ${r.logsource?.product || ''} ${r.logsource?.service || ''}`.toLowerCase().includes(low));
+    const rows = all.filter(tests[show]).filter((r) => `${r.title} ${t(r.title)} ${r.tags.join(' ')} ${r.logsource?.product || ''} ${r.logsource?.service || ''} ${r.logsource?.category || ''} ${r.pack || ''}`.toLowerCase().includes(low));
+    if (show === 'busy') rows.sort((a, b) => b.hits - a.hits);
     if (!rows.length) { fill(box, empty(show === 'custom' ? t('You have not written any rules yet.') : t('No rules match.'), '', user.role === 'admin' && show === 'custom' && h('a', { class: 'btn primary', href: '#/rules/new' }, t('New rule')))); return; }
-    fill(box, h('ul', { class: 'rows rules' }, rows.map((r) => h('li', { class: r.enabled && !r.problem ? null : 'done' },
+    fill(box, h('ul', { class: 'rows rules' }, rows.slice(0, shown).map((r) => h('li', { class: r.enabled && !r.problem ? null : 'done' },
       user.role === 'admin' && h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: r.enabled, disabled: Boolean(r.problem), 'aria-label': `${t('In use')}: ${t(r.title)}`, onchange: (e) => flip(r, e.target.checked) }),
       h('a', { href: `#/rules/${encodeURIComponent(r.id)}` }, severity(r.level, false), h('span', { class: 'grow' }, h('strong', {}, t(r.title)), h('small', {}, r.problem ? h('span', { class: 'error' }, r.problem) : about(r))),
         r.custom && h('span', { class: 'tag' }, t('Own rule')), r.correlation && h('span', { class: 'tag' }, t('correlation')), r.quiet && h('span', { class: 'tag', title: t('Raises no alert of its own, it only feeds correlations.') }, t('building block')),
-        h('span', { class: 'mono dim tech' }, techniquesOf(r.tags).join(' ')), h('span', { class: `num hits${r.hits ? '' : ' dim'}`, title: t('Alerts in the last 30 days') }, count(r.hits)))))));
+        h('span', { class: 'mono dim tech' }, techniquesOf(r.tags).join(' ')), h('span', { class: `num hits${r.hits ? '' : ' dim'}`, title: t('Alerts in the last 30 days') }, count(r.hits)))))),
+      rows.length > shown && h('p', { class: 'pad' }, button(`${t('Load more')} (${count(shown)} / ${count(rows.length)})`, { onclick: () => { shown += PAGE; draw(); } })));
+    const total = all.reduce((n, r) => n + r.hits, 0), top = all.reduce((a, r) => (r.hits > a.hits ? r : a), { hits: 0 });
+    noisy.hidden = !(top.enabled && top.hits > 100 && top.hits > total * 0.4);
+    if (!noisy.hidden) fill(noisy, h('a', { class: 'link', href: `#/rules/${encodeURIComponent(top.id)}` }, t(top.title)), ` ${t('raises this share of all alerts:')} `, h('b', { class: 'num' }, `${Math.round(top.hits / total * 100)}%`), `. ${t('If they are false alarms, switch the rule off or make a narrower copy of it.')}`);
+  };
+  // dismiss closes what a noisy rule has already raised, since one by one that would take hours.
+  const dismiss = async (r) => {
+    const find = `/alerts?${new URLSearchParams({ rule: r.id, status: 'open', limit: 1000 })}`;
+    let { alerts } = await api(find), n = 0;
+    if (!alerts.length || !await ask(t('Mark its open alerts as false alarms?'), t('They stay in the archive and can be reopened.'), t('Mark'))) return;
+    while (alerts.length) {
+      await api('/alerts', { method: 'PATCH', body: { ids: alerts.map((a) => a.id), status: 'false_positive', comment: t('Rule is switched off') } });
+      n += alerts.length;
+      ({ alerts } = await api(find));
+    }
+    toast(t('Status changed'), `${count(n)} ${t('alerts')}`);
+    changed();
   };
   const flip = async (r, on) => {
     if (!on && !await ask(`${t('Switch off')}: ${t(r.title)}`, t('Attacks that only this rule finds are then missed. Muting a single address is often the better choice.'), t('Switch off'))) { load(); return; }
-    try { await api(`/rules/${encodeURIComponent(r.id)}/enabled`, { method: 'PUT', body: { enabled: on } }); toast(t(on ? 'Rule is in use' : 'Rule is switched off'), t(r.title)); } catch (e) { toast(t('Not saved'), e.message); }
+    try { await api(`/rules/${encodeURIComponent(r.id)}/enabled`, { method: 'PUT', body: { enabled: on } }); toast(t(on ? 'Rule is in use' : 'Rule is switched off'), t(r.title)); if (!on) await dismiss(r); } catch (e) { toast(t('Not saved'), e.message); }
     load();
   };
   const load = async () => {
@@ -92,8 +112,8 @@ function list({ params, user, go }) {
     } catch (e) { fill(box, problem(e)); }
   };
   load();
-  return { el: [page(t('Rules'), t('What Nazar looks for in your logs.'), tabs([['all', t('All')], ['custom', t('Own')], ['off', t('Switched off')], ['quiet', t('Never fired')]], show, (v) => go(`#/rules?show=${v}`), t('Show')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/rules/new' }, icon('plus'), t('New rule'))),
-    mutes, h('div', { class: 'filters' }, find), box] };
+  return { el: [page(t('Rules'), t('What Nazar looks for in your logs.'), tabs([['all', t('All')], ['custom', t('Own')], ['off', t('Switched off')], ['busy', t('Most alerts')], ['quiet', t('Never fired')]], show, (v) => go(`#/rules?show=${v}`), t('Show')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/rules/new' }, icon('plus'), t('New rule'))),
+    noisy, mutes, h('div', { class: 'filters' }, find), box] };
 }
 
 // paint colours YAML line by line. The coloured copy lies under a transparent textarea.
@@ -154,7 +174,7 @@ function editor({ path, user, go }) {
     const template = h('div', { class: 'chips' }, h('span', { class: 'dim' }, t('Start from:')), Object.values(TEMPLATES).map(([name, make]) => h('button', { type: 'button', onclick: () => { area.value = make(); area.dispatchEvent(new Event('input')); } }, t(name))));
     fill(box, h('header', { class: 'head case' }, h('div', {}, h('a', { class: 'link crumb', href: '#/rules' }, icon('back'), t('Rules')), h('div', { class: 'title' }, info.level && severity(info.level), h('h1', {}, fresh ? t('New rule') : t(info.title))), info.description && h('p', { class: 'dim' }, about(info))),
       h('div', { class: 'group' }, !fresh && h('a', { class: 'btn', href: `#/alerts?status=&rule=${encodeURIComponent(id)}` }, icon('alerts'), `${count(info.hits || 0)} ${t('alerts')}`), !fresh && user.role === 'admin' && button(t('Copy as own rule'), { onclick: copy }, 'copy'), !fresh && may && button(t('Delete'), { class: 'quiet', onclick: remove }), may && save)),
-    h('div', { class: 'case-grid even' }, h('div', {}, fresh && template, h('div', { class: 'panel' }, h('header', {}, h('h2', {}, t('Rule text')), info.updated_by ? h('span', { class: 'dim' }, `${info.updated_by}, ${ago(info.updated)}`) : !fresh && !mine ? h('span', { class: 'dim' }, t('Shipped with Nazar, read only')) : copyButton(area.value)), h('div', { class: 'editor mono' }, h('div', { class: 'paper' }, shade, area)), verdict)),
+    h('div', { class: 'case-grid even' }, h('div', {}, fresh && template, h('div', { class: 'panel' }, h('header', {}, h('h2', {}, t('Rule text')), info.updated_by ? h('span', { class: 'dim' }, `${info.updated_by}, ${ago(info.updated)}`) : !fresh && !mine ? h('span', { class: 'dim' }, info.pack ? `${t('From an added rule pack, read only:')} ${info.pack}` : t('Shipped with Nazar, read only')) : copyButton(area.value)), h('div', { class: 'editor mono' }, h('div', { class: 'paper' }, shade, area)), verdict)),
       h('div', {}, user.role !== 'viewer' && h('div', { class: 'group testbar' }, pick(t('Time range'), range, ['1h', '24h', '7d', '30d'].map((r) => [r, `${t('Last')} ${t(`range ${r}`).replace('range ', '')}`]), (v) => { range = v; }), run), out)));
     size(); check();
     requestAnimationFrame(size);
@@ -178,9 +198,10 @@ export function coverage() {
     try {
       const { rules: all } = await api('/rules');
       const grid = new Map(TACTICS.map((x) => [x, new Map()]));
+      const many = all.length > 500; // sub-techniques would make the columns endless
       for (const r of all.filter((x) => x.enabled && !x.problem)) {
         for (const tactic of TACTICS.filter((x) => r.tags.includes(`attack.${x}`) || r.tags.includes(`attack.${x.replaceAll('_', '-')}`))) {
-          const cells = grid.get(tactic), ids = techniquesOf(r.tags);
+          const cells = grid.get(tactic), ids = [...new Set(techniquesOf(r.tags).map((id) => (many ? id.split('.')[0] : id)))];
           for (const id of ids.length ? ids : ['–']) { const c = cells.get(id) || { rules: [], hits: 0 }; c.rules.push(r); c.hits += r.hits; cells.set(id, c); }
         }
       }

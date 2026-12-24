@@ -10,6 +10,12 @@
 
 **Correlation uses event time.** Windows follow the timestamp in the log, so late batches and replays give the same result. Timestamps more than ten minutes ahead of the server clock are replaced, since a forged future date would otherwise expire every window.
 
+**Ask only the rules that can match.** Checking 3,340 rules one after the other reduced throughput from 160,000 to 12,000 events/s. Most rules need some fixed text to be present, so each is filed under the four bytes of its text that are rarest among all rules. An event is read once, and only rules whose bytes occur in it are evaluated, which gives 74,000 events/s. Rules without such text, for example pure regular expressions, are always evaluated. A test with random rules and events requires the same answer as asking every rule, and 57,364 real and simulated events gave identical results.
+
+**Community rules may fail, own rules may not.** An invalid file in `-rules` stops the start, because it would leave a gap that nobody notices. Files in `-extra-rules` are written by others and change without our doing, so a bad one is logged and left out.
+
+**Own `.evtx` reader.** The format is binary XML with templates that refer to each other by offset. Nesting and the number of elements per record are limited, so a crafted file cannot loop or fill memory. A damaged record is counted and skipped, and the rest of the file is still read.
+
 **Bounded state.** Each correlation tracks at most 50,000 groups and evicts the least recently used. A window never stores more entries than the rule's threshold. Someone who rotates source addresses can push out old groups but cannot exhaust memory.
 
 **One alert per attack.** After a correlation fires for a group it stays quiet for one timespan. Repeats of a plain rule on the same address, user and host within ten minutes raise a counter.
@@ -70,7 +76,10 @@
 - Correlation windows live in memory and start empty after a restart or a rule reload.
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
 - Syslog lines without a time zone are read in the server's time zone.
-- Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing.
+- Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing. The mapping of Windows event logs to rule categories is built in.
+- 77 of 278 public attack recordings raise no alert, even with the community rules. They were read without errors, but why no rule covers each of them was not examined one by one.
+- Community rules were measured on attack recordings, not on ordinary Windows machines, so their false alarm rate there is unknown.
+- Event descriptions are not in `.evtx` files, so Nazar shows the fields instead of the sentence that Windows displays.
 - Records of one auditd event are joined only when the `SYSCALL` record arrives first, as auditd writes it, and within the last 8,192 calls.
 - `nazar ship -journal` was tested with an imitated `journalctl`. The systemd units and the container image have not been run.
 - A journald entry without a known program is believed, because journald cannot always look up processes that end quickly.

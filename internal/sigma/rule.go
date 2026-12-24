@@ -2,10 +2,12 @@
 package sigma
 
 import (
+	"archive/zip"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"nazar/internal/event"
+	"path/filepath"
 )
 
 // Rule is a compiled detection.
@@ -27,7 +30,8 @@ type Rule struct {
 	FalsePositives []string        `json:"falsepositives,omitempty"`
 	LogSource      event.LogSource `json:"logsource"`
 	Source         string          `json:"source"`
-	Text           string          `json:"-"` // the YAML it was read from
+	Pack           string          `json:"pack,omitempty"` // the file or directory of extra rules it came from
+	Text           string          `json:"-"`              // the YAML it was read from
 
 	expr node
 }
@@ -43,6 +47,25 @@ type rawRule struct {
 	FalsePositives []string             `yaml:"falsepositives"`
 	LogSource      event.LogSource      `yaml:"logsource"`
 	Detection      map[string]yaml.Node `yaml:"detection"`
+}
+
+// canonicalTags gives each ATT&CK tactic one spelling. Rules write them with dashes or
+// underscores, and newer ones use the two tactics that defense evasion was split into.
+func canonicalTags(tags []string) []string {
+	var out []string
+	for _, t := range tags {
+		t = strings.ToLower(t)
+		if name, ok := strings.CutPrefix(t, "attack."); ok {
+			t = "attack." + strings.ReplaceAll(name, "-", "_")
+		}
+		if t == "attack.stealth" || t == "attack.defense_impairment" {
+			t = "attack.defense_evasion"
+		}
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // Levels orders severities from least to most urgent.
@@ -77,7 +100,7 @@ func compile(raw *rawRule) (*Rule, error) {
 		return nil, fmt.Errorf("invalid level %q", raw.Level)
 	}
 	r := &Rule{ID: raw.ID, Title: raw.Title, Name: raw.Name, Description: strings.TrimSpace(raw.Description),
-		Status: raw.Status, Level: raw.Level, Tags: raw.Tags, FalsePositives: raw.FalsePositives, LogSource: raw.LogSource}
+		Status: raw.Status, Level: raw.Level, Tags: canonicalTags(raw.Tags), FalsePositives: raw.FalsePositives, LogSource: raw.LogSource}
 	cond, ok := raw.Detection["condition"]
 	if !ok {
 		return nil, errors.New("detection has no condition")
@@ -167,7 +190,7 @@ func (r *Rule) Match(ev *event.Event) bool {
 type Engine struct {
 	Rules        []*Rule
 	Correlations []*Correlation
-	index        map[event.LogSource][]*Rule
+	index        map[event.LogSource]*bucket
 	silent       map[string]bool
 	disabled     map[string]bool
 }
@@ -179,9 +202,7 @@ func (e *Engine) Silent(id string) bool { return e.silent[id] }
 // because nothing feeds it. Call it before the engine is used.
 func (e *Engine) Disable(ids map[string]bool) {
 	e.disabled = ids
-	for k, rs := range e.index {
-		e.index[k] = slices.DeleteFunc(rs, func(r *Rule) bool { return ids[r.ID] })
-	}
+	e.index = buildIndex(e.Rules, ids)
 }
 
 // Disabled reports whether a rule or correlation is switched off.
@@ -197,7 +218,7 @@ func alias(name, id string) string {
 
 // NewEngine indexes rules and rejects duplicate identifiers and dangling references.
 func NewEngine(rules []*Rule, cors []*Correlation) (*Engine, error) {
-	e := &Engine{Rules: rules, index: map[event.LogSource][]*Rule{}, silent: map[string]bool{}}
+	e := &Engine{Rules: rules, index: buildIndex(rules, nil), silent: map[string]bool{}}
 	known := map[string]string{} // id or name -> id
 	add := func(key, id, src string) error {
 		if key == "" {
@@ -213,8 +234,6 @@ func NewEngine(rules []*Rule, cors []*Correlation) (*Engine, error) {
 		if err := errors.Join(add(r.ID, r.ID, r.Source), add(alias(r.Name, r.ID), r.ID, r.Source)); err != nil {
 			return nil, err
 		}
-		k := lowerSource(r.LogSource)
-		e.index[k] = append(e.index[k], r)
 	}
 	cors = slices.Clone(cors) // linking fills in RuleIDs, and another engine may be using these
 	for i, c := range cors {
@@ -285,12 +304,25 @@ func lowerSource(l event.LogSource) event.LogSource {
 	return event.LogSource{Product: strings.ToLower(l.Product), Service: strings.ToLower(l.Service), Category: strings.ToLower(l.Category)}
 }
 
+// broader names the category that also covers a more specific one.
+var broader = map[string]string{"registry_add": "registry_event", "registry_set": "registry_event", "registry_delete": "registry_event", "registry_rename": "registry_event"}
+
 // Match returns every rule that fires. A rule that leaves part of its log source empty
 // applies to any value there, so at most eight index buckets are consulted.
 func (e *Engine) Match(ev *event.Event) []*Rule {
 	src := lowerSource(ev.Source)
 	c := &ctx{ev: ev, lower: map[string]string{}}
-	var out []*Rule
+	out := e.match(c, src, nil, false)
+	if b := broader[src.Category]; b != "" {
+		src.Category = b
+		out = e.match(c, src, out, true)
+	}
+	return out
+}
+
+// match appends the rules that fire for one log source. With only, rules that do not name a
+// category are left out, because they were asked already.
+func (e *Engine) match(c *ctx, src event.LogSource, out []*Rule, only bool) []*Rule {
 	for mask := range 8 {
 		k := src
 		if mask&1 != 0 {
@@ -306,15 +338,13 @@ func (e *Engine) Match(ev *event.Event) []*Rule {
 			k.Service = ""
 		}
 		if mask&4 != 0 {
-			if k.Category == "" {
+			if k.Category == "" || only {
 				continue
 			}
 			k.Category = ""
 		}
-		for _, r := range e.index[k] {
-			if r.expr.eval(c) {
-				out = append(out, r)
-			}
+		if b := e.index[k]; b != nil {
+			out = b.match(c, out)
 		}
 	}
 	return out
@@ -380,6 +410,89 @@ func ParseAll(source string, in io.Reader) (Set, error) {
 // ReadFS reads every .yml file below fsys. Any invalid file is an error: silently skipping
 // one would leave a gap in detection.
 func ReadFS(fsys fs.FS) (Set, error) {
+	set, errs := readFS(fsys)
+	return set, errors.Join(errs...)
+}
+
+// ReadExtra reads a directory or .zip file with rules by other people and adds them to base.
+// Their files change without our doing, so one that does not fit is reported and left out
+// instead of stopping the server.
+func ReadExtra(base Set, file string) (Set, []error, error) {
+	info, err := os.Stat(file)
+	if err != nil {
+		return base, nil, err
+	}
+	fsys := os.DirFS(file)
+	if !info.IsDir() {
+		z, err := zip.OpenReader(file)
+		if err != nil {
+			return base, nil, fmt.Errorf("%s: %w", file, err)
+		}
+		defer z.Close()
+		fsys = z
+	}
+	more, skipped := readFS(fsys)
+	if len(more.Rules)+len(more.Correlations) == 0 {
+		return base, skipped, fmt.Errorf("%s holds no usable rules", file)
+	}
+	used := map[string]bool{}
+	for _, id := range append(base.IDs(), base.names()...) {
+		used[id] = true
+	}
+	fresh := func(id, name, src string) bool {
+		if used[id] || name != "" && used[name] {
+			skipped = append(skipped, fmt.Errorf("%s: id or name is already used", src))
+			return false
+		}
+		used[id], used[name] = true, name != ""
+		return true
+	}
+	out := Set{slices.Clone(base.Rules), slices.Clone(base.Correlations)}
+	for _, r := range more.Rules {
+		if r.Pack = path.Base(filepath.ToSlash(file)); fresh(r.ID, r.Name, r.Source) {
+			out.Rules = append(out.Rules, r)
+		}
+	}
+	for _, c := range more.Correlations {
+		if c.Pack = path.Base(filepath.ToSlash(file)); fresh(c.ID, c.Name, c.Source) {
+			out.Correlations = append(out.Correlations, c)
+		}
+	}
+	// A correlation may refer to a rule that was left out.
+	for {
+		known, n := map[string]bool{}, len(out.Correlations)
+		for _, id := range append(out.IDs(), out.names()...) {
+			known[id] = true
+		}
+		out.Correlations = slices.DeleteFunc(out.Correlations, func(c *Correlation) bool {
+			gone := slices.ContainsFunc(c.Refs, func(ref string) bool { return !known[ref] })
+			if gone {
+				skipped = append(skipped, fmt.Errorf("%s: refers to a rule that is missing", c.Source))
+			}
+			return gone
+		})
+		if len(out.Correlations) == n {
+			return out, skipped, nil
+		}
+	}
+}
+
+func (s Set) names() []string {
+	var out []string
+	for _, r := range s.Rules {
+		if r.Name != "" {
+			out = append(out, r.Name)
+		}
+	}
+	for _, c := range s.Correlations {
+		if c.Name != "" {
+			out = append(out, c.Name)
+		}
+	}
+	return out
+}
+
+func readFS(fsys fs.FS) (Set, []error) {
 	var set Set
 	var errs []error
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
@@ -401,7 +514,10 @@ func ReadFS(fsys fs.FS) (Set, error) {
 		set = set.Add(one)
 		return nil
 	})
-	return set, errors.Join(append(errs, err)...)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	return set, errs
 }
 
 // LoadFS reads and links a rule directory.

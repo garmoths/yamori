@@ -35,6 +35,7 @@ type Pipeline interface {
 type Manager struct {
 	mu       sync.Mutex
 	files    fs.FS
+	extra    []string
 	st       *store.Store
 	pipe     Pipeline
 	base     sigma.Set
@@ -44,14 +45,32 @@ type Manager struct {
 
 // Load reads all rules and returns the engine to start with. An invalid file is an error; a
 // custom rule that no longer fits, for example after an update, is skipped and reported.
-func Load(ctx context.Context, files fs.FS, st *store.Store) (*Manager, *sigma.Engine, error) {
-	m := &Manager{files: files, st: st}
-	base, err := sigma.ReadFS(files)
+func Load(ctx context.Context, files fs.FS, st *store.Store, extra ...string) (*Manager, *sigma.Engine, error) {
+	m := &Manager{files: files, st: st, extra: extra}
+	base, err := Read(files, extra...)
 	if err != nil {
 		return nil, nil, err
 	}
 	e, err := m.prepare(ctx, base)
 	return m, e, err
+}
+
+// Read returns the rules in files together with those in extra directories and .zip files.
+func Read(files fs.FS, extra ...string) (sigma.Set, error) {
+	set, err := sigma.ReadFS(files)
+	if err != nil {
+		return set, err
+	}
+	for _, p := range extra {
+		var skipped []error
+		if set, skipped, err = sigma.ReadExtra(set, p); err != nil {
+			return set, err
+		}
+		for _, s := range skipped {
+			slog.Warn("extra rule left out", "from", p, "err", s)
+		}
+	}
+	return set, nil
 }
 
 // Use sets the pipeline that receives later changes.
@@ -141,7 +160,7 @@ func parseOne(text string) (sigma.Set, error) {
 func (m *Manager) Reload(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	base, err := sigma.ReadFS(m.files)
+	base, err := Read(m.files, m.extra...)
 	if err != nil {
 		return err
 	}

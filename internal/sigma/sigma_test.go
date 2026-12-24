@@ -1,7 +1,13 @@
 package sigma
 
 import (
+	"archive/zip"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -210,4 +216,113 @@ func FuzzParse(f *testing.F) {
 			r.Match(e)
 		}
 	})
+}
+
+func TestAllKeywords(t *testing.T) {
+	t.Parallel()
+	r, err := Parse([]byte("title: t\nid: a\nlogsource: {product: linux}\ndetection:\n  k:\n    '|all':\n      - alpha\n      - 'be?a'\n  condition: k\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		msg  string
+		args []any
+		want bool
+	}{{"beta then ALPHA", nil, true}, {"alpha", nil, false}, {"alpha", []any{"x", "BETA"}, true}} {
+		if got := r.Match(&event.Event{Message: c.msg, Fields: map[string]any{"args": c.args}}); got != c.want {
+			t.Errorf("%q %v: %v", c.msg, c.args, got)
+		}
+	}
+	for _, s := range []string{"'': x", "'|contains': x", "'|all': [{a: b}]", "'|all': ['']"} {
+		if _, err := Parse([]byte("title: t\nid: a\ndetection:\n  k: {" + s + "}\n  condition: k\n")); err == nil {
+			t.Errorf("%s accepted", s)
+		}
+	}
+}
+
+func TestRegistryEventCoversEveryChange(t *testing.T) {
+	t.Parallel()
+	var rules []*Rule
+	for i, src := range []string{"{product: windows, category: registry_event}", "{product: windows, category: registry_set}", "{product: windows, category: registry_add}", "{product: windows}"} {
+		r, err := Parse(fmt.Appendf(nil, "title: t\nid: r%d\nlogsource: %s\ndetection:\n  s: {a: b}\n  condition: s\n", i, src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules = append(rules, r)
+	}
+	e, err := NewEngine(rules, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, r := range e.Match(&event.Event{Source: event.LogSource{Product: "windows", Service: "sysmon", Category: "registry_set"}, Fields: map[string]any{"a": "b"}}) {
+		got[r.ID]++
+	}
+	if len(got) != 3 || got["r0"] != 1 || got["r1"] != 1 || got["r3"] != 1 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestReadExtra(t *testing.T) {
+	t.Parallel()
+	rule := func(id string) string {
+		return "title: t\nid: " + id + "\nlogsource: {product: linux}\ndetection:\n  s: {a: b}\n  condition: s\n"
+	}
+	cor := func(id, ref string) string {
+		return "title: t\nid: " + id + "\ncorrelation:\n  type: event_count\n  rules: [" + ref + "]\n  group-by: [a]\n  timespan: 1m\n  condition: {gte: 2}\n"
+	}
+	files := map[string]string{"a/new.yml": rule("new"), "a/same.yml": rule("mine"), "broken.yml": "title: [", "c1.yml": cor("c1", "new"), "c2.yml": cor("c2", "gone"), "c3.yml": cor("c3", "c2"), "README.md": "x"}
+	dir, file := t.TempDir(), filepath.Join(t.TempDir(), "rules.zip")
+	out, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(out)
+	for name, text := range files {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(text))
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(z.Close(), out.Close()); err != nil {
+		t.Fatal(err)
+	}
+	base, err := ParseAll("own", strings.NewReader(rule("mine")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{dir, file} {
+		set, skipped, err := ReadExtra(base, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ids := set.IDs(); len(ids) != 3 || !slices.Contains(ids, "new") || !slices.Contains(ids, "c1") || len(skipped) != 4 {
+			t.Errorf("%s: %v, skipped %v", p, ids, skipped)
+		}
+		if _, err := NewEngine(set.Rules, set.Correlations); err != nil {
+			t.Error(err)
+		}
+	}
+	if len(base.IDs()) != 1 {
+		t.Error("the original set was changed")
+	}
+	if _, _, err := ReadExtra(base, t.TempDir()); err == nil {
+		t.Error("an empty directory was accepted")
+	}
+}
+
+func TestTacticNames(t *testing.T) {
+	t.Parallel()
+	r, err := Parse([]byte("title: t\nid: a\ntags: [attack.defense-impairment, attack.stealth, attack.T1110.001, attack.command-and-control, cve.2021-34527]\ndetection:\n  s: {a: b}\n  condition: s\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"attack.defense_evasion", "attack.t1110.001", "attack.command_and_control", "cve.2021-34527"}; !slices.Equal(r.Tags, want) {
+		t.Errorf("%v", r.Tags)
+	}
 }

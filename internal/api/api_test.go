@@ -13,6 +13,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -39,14 +41,14 @@ type env struct {
 	pipe  *pipeline.Pipeline
 }
 
-func setup(t *testing.T) *env {
+func setup(t *testing.T, extra ...string) *env {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	files := fstest.MapFS{"r.yml": {Data: []byte("title: SSH failure\nid: r\nlevel: high\nlogsource: {service: sshd}\ndetection: {s: {outcome: failure}, condition: s}\n")}}
-	m, e, err := ruleset.Load(context.Background(), files, st)
+	m, e, err := ruleset.Load(context.Background(), files, st, extra...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,5 +515,48 @@ func TestMute(t *testing.T) {
 	}
 	if total != 4 { // the folded alert carries its true count again
 		t.Errorf("total count %d after unmuting, want 4", total)
+	}
+}
+
+func TestRulePack(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "community")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 250 {
+		text := fmt.Sprintf("title: Extra %d\nid: x%d\ntags: [attack.stealth]\nlogsource: {product: windows}\ndetection: {s: {a: b}, condition: s}\n", i, i)
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i, ".yml")), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := setup(t, dir).as("viewer")
+	for _, encoding := range []string{"gzip", "identity"} {
+		code, b := c.do("GET", "/api/v1/rules", "", "Accept-Encoding", encoding)
+		if encoding == "gzip" {
+			z, err := gzip.NewReader(strings.NewReader(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			plain, err := io.ReadAll(z)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = string(plain)
+		}
+		var out struct {
+			Rules []struct {
+				ID, Pack string
+				Tags     []string
+			}
+		}
+		if err := json.Unmarshal([]byte(b), &out); err != nil || code != 200 || len(out.Rules) != 251 {
+			t.Fatalf("%s: %d, %d rules, %v", encoding, code, len(out.Rules), err)
+		}
+		for _, r := range out.Rules {
+			if own := r.ID == "r"; own != (r.Pack == "") || !own && (r.Pack != "community" || r.Tags[0] != "attack.defense_evasion") {
+				t.Fatalf("%+v", r)
+			}
+		}
 	}
 }
