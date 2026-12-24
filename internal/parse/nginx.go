@@ -1,0 +1,62 @@
+package parse
+
+import (
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"nazar/internal/event"
+)
+
+var combined = regexp.MustCompile(`^(\S+) \S+ (.*?) \[([^\]]+)\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-)(?: "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)")?`)
+
+// Nginx parses the common and combined access log formats using Sigma webserver field names.
+func Nginx(line string, _ time.Time) (*event.Event, error) {
+	m := combined.FindStringSubmatch(line)
+	if m == nil {
+		return nil, ErrFormat
+	}
+	t, err := time.Parse("02/Jan/2006:15:04:05 -0700", m[3])
+	if err != nil {
+		return nil, ErrFormat
+	}
+	status, _ := strconv.ParseInt(m[5], 10, 64)
+	f := map[string]any{"c-ip": m[1], "src_ip": m[1], "sc-status": status}
+	if m[2] != "-" {
+		f["cs-username"] = m[2]
+	}
+	if n, err := strconv.ParseInt(m[6], 10, 64); err == nil {
+		f["sc-bytes"] = n
+	}
+	if m[7] != "" && m[7] != "-" {
+		f["cs-referer"] = m[7]
+	}
+	if m[8] != "" && m[8] != "-" {
+		f["cs-user-agent"] = m[8]
+	}
+	// Malformed request lines are common in attacks, so they are kept rather than rejected.
+	if p := strings.SplitN(m[4], " ", 3); len(p) == 3 {
+		f["cs-method"], f["cs-uri"], f["cs-version"] = p[0], p[1], p[2]
+		f["cs-uri-decoded"] = decode(p[1])
+		stem, query, _ := strings.Cut(p[1], "?")
+		f["cs-uri-stem"], f["cs-uri-query"] = stem, query
+	} else {
+		f["malformed_request"] = m[4]
+	}
+	return &event.Event{Time: t, Message: line, Fields: f,
+		Source: event.LogSource{Product: "nginx", Service: "access", Category: "webserver"}}, nil
+}
+
+// decode undoes up to three layers of percent-encoding so rules see double-encoded payloads.
+func decode(s string) string {
+	for range 3 {
+		d, err := url.QueryUnescape(s)
+		if err != nil || d == s {
+			break
+		}
+		s = d
+	}
+	return strings.ToValidUTF8(s, "\uFFFD")
+}

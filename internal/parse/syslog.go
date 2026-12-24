@@ -1,0 +1,115 @@
+package parse
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"nazar/internal/event"
+)
+
+var (
+	rfc3164 = regexp.MustCompile(`^(?:<(\d{1,3})>)?([A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}) (\S+) ([^\s:\[]+)(?:\[(\d+)\])?: ?(.*)$`)
+	rfc5424 = regexp.MustCompile(`^<(\d{1,3})>1 (\S+) (\S+) (\S+) (\S+) (\S+) (-|(?:\[(?:[^\]\\]|\\.)*\])+) ?(.*)$`)
+
+	// The user name is attacker controlled and may itself contain " from 1.2.3.4 port 22".
+	// The greedy (.*) plus the end anchor binds src_ip to the LAST occurrence, which sshd
+	// wrote, so a crafted user name cannot spoof the source address.
+	sshAuth    = regexp.MustCompile(`^(Failed|Accepted) (\S+) for (invalid user )?(.*) from (\S+) port (\d+)(?: ssh2)?(?:: .*)?$`)
+	sshInvalid = regexp.MustCompile(`^Invalid user (.*) from (\S+)(?: port (\d+))?$`)
+	sudoCmd    = regexp.MustCompile(`^\s*(\S+) : (?:(.+?) ; )?TTY=(\S+) ; PWD=(.*?) ; USER=(\S+) ;(?: .*?;)? COMMAND=(.*)$`)
+)
+
+// Syslog parses RFC 3164 and RFC 5424 lines and enriches sshd and sudo messages.
+func Syslog(line string, now time.Time) (*event.Event, error) {
+	ev := &event.Event{Fields: map[string]any{}, Source: event.LogSource{Product: "linux"}}
+	var pri, app, pid string
+	if m := rfc5424.FindStringSubmatch(line); m != nil {
+		pri, app, pid = m[1], dash(m[4]), dash(m[5])
+		if t, err := time.Parse(time.RFC3339Nano, m[2]); err == nil {
+			ev.Time = t
+		}
+		ev.Host, ev.Message = dash(m[3]), strings.TrimPrefix(m[8], "\uFEFF")
+	} else if m := rfc3164.FindStringSubmatch(line); m != nil {
+		pri, app, pid = m[1], m[4], m[5]
+		t, err := time.ParseInLocation("Jan _2 15:04:05", m[2], now.Location())
+		if err != nil {
+			return nil, ErrFormat
+		}
+		ev.Time = inferYear(t, now)
+		ev.Host, ev.Message = m[3], m[6]
+	} else {
+		return nil, ErrFormat
+	}
+	if pri != "" {
+		p, _ := strconv.Atoi(pri)
+		if p > 191 {
+			return nil, ErrFormat
+		}
+		ev.Fields["facility"], ev.Fields["severity"] = int64(p/8), int64(p%8)
+	}
+	if app != "" {
+		ev.Fields["process"] = app
+	}
+	if n, err := strconv.ParseInt(pid, 10, 64); err == nil {
+		ev.Fields["pid"] = n
+	}
+	switch app {
+	case "sshd", "sshd-session", "sshd-auth":
+		ev.Source.Service = "sshd"
+		enrichSSH(ev)
+	case "sudo":
+		ev.Source.Service = "sudo"
+		enrichSudo(ev)
+	default:
+		ev.Source.Service = app
+	}
+	return ev, nil
+}
+
+// inferYear picks the year that puts t closest to now without being over a day ahead,
+// so December lines read in January are dated to the previous year.
+func inferYear(t, now time.Time) time.Time {
+	t = time.Date(now.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, now.Location())
+	if t.After(now.Add(24 * time.Hour)) {
+		t = t.AddDate(-1, 0, 0)
+	}
+	return t
+}
+
+func dash(s string) string {
+	if s == "-" {
+		return ""
+	}
+	return s
+}
+
+func enrichSSH(ev *event.Event) {
+	f := ev.Fields
+	if m := sshAuth.FindStringSubmatch(ev.Message); m != nil {
+		f["action"], f["outcome"] = "login", "failure"
+		if m[1] == "Accepted" {
+			f["outcome"] = "success"
+		}
+		f["auth_method"], f["user"], f["src_ip"] = m[2], m[4], m[5]
+		f["user_exists"] = m[3] == ""
+		f["src_port"], _ = strconv.ParseInt(m[6], 10, 64)
+	} else if m := sshInvalid.FindStringSubmatch(ev.Message); m != nil {
+		f["action"], f["user"], f["src_ip"], f["user_exists"] = "invalid_user", m[1], m[2], false
+	}
+}
+
+func enrichSudo(ev *event.Event) {
+	m := sudoCmd.FindStringSubmatch(ev.Message)
+	if m == nil {
+		return
+	}
+	f := ev.Fields
+	f["action"], f["user"], f["tty"], f["cwd"] = "sudo", m[1], m[3], m[4]
+	f["target_user"], f["CommandLine"] = m[5], m[6]
+	f["outcome"] = "success"
+	if m[2] != "" {
+		f["outcome"], f["reason"] = "failure", m[2]
+	}
+}
