@@ -2,6 +2,8 @@
 
 # Yamori
 
+[Türkçe](README.tr.md)
+
 Named after the yamori (家守), the small gecko on the walls of Japanese houses, whose name means "protector of the house".
 
 A SIEM in a single Go binary. It collects logs, runs [Sigma](https://sigmahq.io) detection rules on them as they arrive, links related events into attacks, and shows the result live.
@@ -11,6 +13,10 @@ A SIEM in a single Go binary. It collects logs, runs [Sigma](https://sigmahq.io)
 ## Start
 
 There are no ready-made downloads yet. Build the program with Go 1.27 or newer. It is one file without dependencies, so it can be copied to any Linux server:
+
+```bash
+git clone https://github.com/garmoths/yamori.git && cd yamori
+```
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o yamori ./cmd/yamori
