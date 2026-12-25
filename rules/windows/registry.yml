@@ -103,7 +103,7 @@ logsource:
 detection:
   account:
     TargetObject|contains: '\SAM\Domains\Account\Users\000001F4\'
-    TargetObject|endswith: ['\ForcePasswordReset', '\V', '\F']
+    TargetObject|endswith: ['\ForcePasswordReset', '\V'] # F changes at every login
   group:
     TargetObject|contains: '\SAM\Domains\Builtin\Aliases\00000220\C'
   setup:
@@ -225,7 +225,13 @@ detection:
     Image|endswith: ['\services.exe', '\smss.exe', '\TiWorker.exe', '\System', '\poqexec.exe', '\svchost.exe']
   kernel:
     Image: 'System'
-  condition: selection and not system and not kernel
+  graphics:
+    Image|endswith: '\csrss.exe'
+    TargetObject|contains: '\Control\Video\'
+  printers:
+    Image|endswith: '\spoolsv.exe'
+    TargetObject|endswith: '\Control\Print\Printers\SymbolicLinkValue'
+  condition: selection and not system and not kernel and not graphics and not printers
 ---
 title: Start Of A Security Service Changed
 id: cc847392-8e37-58c5-970f-94515a1a9e32
@@ -246,7 +252,10 @@ detection:
     Details: ['DWORD (0x00000003)', 'DWORD (0x00000004)', '3', '4']
   installer:
     Image|endswith: ['\TiWorker.exe', '\MpSigStub.exe', '\MsMpEng.exe', '\poqexec.exe', '\TrustedInstaller.exe']
-  condition: selection and not installer
+  by_default: # these start on demand unless changed
+    TargetObject|contains: ['\Services\WdNisSvc\', '\Services\WdNisDrv\', '\Services\Sense\', '\Services\SecurityHealthService\']
+    Details: ['DWORD (0x00000003)', '3']
+  condition: selection and not installer and not by_default
 ---
 title: Remote Desktop Policy Changed By Hand
 id: 0fd6c6a9-35e1-56b7-9b05-fa8a73cfba36

@@ -115,7 +115,9 @@ detection:
   library:
     Image|endswith: ['\rundll32.exe', '\regsvr32.exe']
     CommandLine|contains: ['\AppData\Local\Temp\', '\Users\Public\', '\Downloads\', '\Windows\Temp\', '\Desktop\']
-  condition: 1 of them
+  choose_program:
+    CommandLine|contains: 'shell32.dll,OpenAs_RunDLL'
+  condition: (web or folder or library) and not choose_program
 ---
 title: Port Forwarding Set Up
 id: e8b5d30a-a7dc-5ca3-a0c6-4b27240a5da8

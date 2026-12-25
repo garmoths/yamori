@@ -85,7 +85,9 @@ detection:
   login:
     EventID: 169
     authenticationMechanism: ['NTLM', 'Basic', 'Digest', 'CredSSP']
-  condition: 1 of them
+  server_manager: # Server Manager manages its own machine this way
+    resourceUri|endswith: '/Microsoft.Windows.ServerManagerWorkflows'
+  condition: (shell or login) and not server_manager
 ---
 title: Download Hidden In The Update Service
 id: 4f3f15bb-c201-5b05-bdd8-59cb923834b7

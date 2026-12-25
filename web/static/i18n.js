@@ -403,6 +403,8 @@ const TR = {
   'A program used the name and password of another account. Common for administrators.': 'Bir program başka hesabın adını ve şifresini kullandı. Yöneticilerde sık görülür.',
   'Program Code Hidden In The Event Log': 'Olay günlüğüne program kodu gizlendi',
   'The text of an event is machine code. An attacker can store it there and load it later without a file.': 'Olayın metni makine kodu. Saldırgan kodu burada saklayıp sonra dosya kullanmadan yükleyebilir.',
+  'Driver Of The Windows Antivirus Unloaded': 'Windows virüs korumasının sürücüsü kaldırıldı',
+  'Updates do this for a few seconds. It matters when the antivirus does not come back.': 'Güncellemeler bunu birkaç saniyeliğine yapar. Koruma geri gelmezse önemlidir.',
   'Windows Password Guessing': 'Windows şifre tahmini',
   'One address failed to sign in many times.': 'Bir adres defalarca giriş yapamadı.',
   'Many Wrong Passwords For One Account': 'Tek hesap için çok sayıda yanlış şifre',

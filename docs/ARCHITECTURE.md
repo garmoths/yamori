@@ -84,7 +84,7 @@
 - Syslog lines without a time zone are read in the server's time zone.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing. The mapping of Windows event logs to rule categories is built in.
 - 77 of 278 public attack recordings raise no alert, even with the community rules. They were read without errors, but why no rule covers each of them was not examined one by one.
-- Windows rules were measured on lab recordings and on one ordinary test machine. Their false alarm rate on servers and domain controllers is unknown.
+- Windows rules were measured on lab recordings and on two ordinary test machines. Their false alarm rate on busy servers and domain controllers is unknown.
 - Event descriptions are not in `.evtx` files, so Nazar shows the fields instead of the sentence that Windows displays.
 - Records of one auditd event are joined only when the `SYSCALL` record arrives first, as auditd writes it, and within the last 8,192 calls.
 - `nazar ship -journal` was tested with an imitated `journalctl`. The systemd units and the container image have not been run.

@@ -19,7 +19,15 @@ detection:
   dll_surrogate:
     ParentImage|endswith: '\dllhost.exe'
     Image|endswith: '\rundll32.exe'
-  condition: selection and not 1 of browser_* and not dll_surrogate
+  printer_setup:
+    ParentImage|endswith: '\spoolsv.exe'
+    Image|endswith: '\regsvr32.exe'
+    CommandLine|endswith: 'PrintConfig.dll"'
+  printer_setup_short: # Security 4688 often comes without the command line
+    ParentImage|endswith: '\spoolsv.exe'
+    Image|endswith: '\regsvr32.exe'
+    CommandLine: ['', null]
+  condition: selection and not 1 of browser_* and not dll_surrogate and not 1 of printer_*
 ---
 title: Shell Started By A Windows Service Host
 id: 2c90bcb1-f3bc-57da-91ec-90df67635d55
@@ -40,7 +48,10 @@ detection:
     ParentCommandLine|contains: '-k '
   scheduler:
     ParentCommandLine|contains: ['-s Schedule', '-k netsvcs']
-  condition: selection and not scheduler
+  web_server_setup:
+    ParentCommandLine|contains: '-k iissvcs'
+    CommandLine|contains: '\inetsrv\iissetup.exe /keygen'
+  condition: selection and not scheduler and not web_server_setup
 ---
 title: Print Spooler Started An Unusual Program
 id: b19d6021-9090-5375-a091-ade3c3f3e144
@@ -337,7 +348,10 @@ detection:
     GrantedAccess: ['0x1401', '0x100000', '0x1000', '0x101000', '0x400', '0x1400']
   installed:
     SourceImage|contains: ['\AppData\Local\Programs\', '\WindowsPowerShell\v1.0\']
-  condition: selection and not home and not harmless and not installed
+  installer: # starting a program also grants every right to it
+    SourceImage|contains: ['setup', 'install']
+    GrantedAccess: '0x1fffff'
+  condition: selection and not home and not harmless and not installed and not installer
 ---
 title: Program In A Temporary Folder Reads Another Program
 id: c12debe2-8800-5f0f-8867-c97ca998aef4
@@ -442,7 +456,10 @@ detection:
     Company|contains: ['Microsoft', 'HP', 'Canon', 'Epson', 'Brother', 'Xerox', 'Lexmark', 'Ricoh', 'Kyocera', 'Samsung']
   library:
     ImageLoaded|endswith: ['.dll', '.ocx', '.cpl', '.tmp', '.dat', '.ax']
-  condition: selection and library and not signed and not known and not driver
+  package: # setup packages unpack their own steps like this
+    Image|endswith: '\msiexec.exe'
+    ImageLoaded|re: '\\MSI[0-9A-F]{2,5}\.tmp$'
+  condition: selection and library and not package and not signed and not known and not driver
 ---
 title: Unknown Program Uses The Remote Desktop Client
 id: 2200c868-0fdd-5593-8e93-55f217199225

@@ -181,7 +181,11 @@ detection:
     Level: 3
   module:
     Path|contains: ['\Program Files\WindowsPowerShell\', '\System32\WindowsPowerShell\', '\Program Files\PowerShell\']
-  condition: selection and not module
+  troubleshooter:
+    Path|re: '(?i)^C:\\Windows\\TEMP\\SDIAG_[0-9a-f-]{36}\\[^\\]+$'
+  generated: # commands that Windows builds from its management classes
+    ScriptBlockText|contains: ['$__cmdletization_', '$script:ClassName = ''root/Microsoft/Windows/']
+  condition: selection and not module and not troubleshooter and not generated
 ---
 title: Directory Module Loaded In PowerShell
 id: 386f99d7-6432-5a28-b2e3-bf1f54a8709e

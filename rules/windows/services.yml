@@ -24,7 +24,9 @@ detection:
     ImagePath|re: '(?i)^"?(%SystemRoot%|C:\\Windows)\\[^\\ "]+\.exe'
   known:
     ImagePath|contains: ['\ProgramData\Microsoft\Windows Defender\', 'servicing\TrustedInstaller.exe', '\Microsoft.NET\', 'C:\Windows\Sysmon']
-  condition: (system or security or bare or root) and not known
+  defender:
+    ServiceFileName|startswith: 'C:\ProgramData\Microsoft\Windows Defender\'
+  condition: (system or security or bare or root) and not known and not defender
 ---
 title: Security Service Crashed Or Set To Manual
 id: 1976361d-6ec8-5aae-a46a-e5f8d6910c93
@@ -303,7 +305,9 @@ detection:
   timeout:
     EventID: [7009, 7000]
     param2|re|all: ['^[A-Za-z]{4,40}$', '[bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ]{5}', '[a-z][A-Z]|[A-Z]{3}[a-z]']
-  condition: 1 of them
+  driver:
+    ServiceType: 'kernel mode driver'
+  condition: (installed or timeout) and not driver
 ---
 title: Driver Of A Security Tool Removed
 id: 09032011-f478-5f2e-84f5-7a5c67db8ce4
@@ -321,7 +325,7 @@ detection:
   selection:
     EventID: 1
     Provider_Name: 'Microsoft-Windows-FilterManager'
-    DeviceName: ['SysmonDrv', 'WdFilter', 'MsSecFlt', 'SgrmAgent', 'bindflt', 'CrowdStrike', 'csagent', 'SentinelMonitor', 'edrsensor']
+    DeviceName: ['SysmonDrv', 'MsSecFlt', 'SgrmAgent', 'bindflt', 'CrowdStrike', 'csagent', 'SentinelMonitor', 'edrsensor']
   condition: selection
 ---
 title: Web Application Broke On Manipulated Data
@@ -394,4 +398,23 @@ logsource:
 detection:
   selection:
     Data|re: '(?i)(^|[^0-9A-F])(FCE8|FC4883E4|4D5A9000)[0-9A-F]{200}'
+  condition: selection
+---
+title: Driver Of The Windows Antivirus Unloaded
+id: 0b0dd263-7536-5287-9587-786554d7238b
+name: win_defender_driver
+status: experimental
+description: Updates do this for a few seconds. It matters when the antivirus does not come back.
+level: low
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  service: system
+detection:
+  selection:
+    EventID: 1
+    Provider_Name: 'Microsoft-Windows-FilterManager'
+    DeviceName: 'WdFilter'
   condition: selection

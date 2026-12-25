@@ -20,7 +20,7 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 - **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, Windows event logs, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
-- **Ships 258 rules** for Windows, Linux, web servers, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
+- **Ships 259 rules** for Windows, Linux, web servers, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
 - **Loads community rules**: a whole [SigmaHQ](https://github.com/SigmaHQ/sigma) release works as it is, and Nazar points out the rule that causes most of the noise.
 - **Checks files without a server**: `nazar scan` runs every rule on Windows `.evtx` files or text logs.
 - **Knows bad addresses**: import any public feed of addresses, domains or file hashes. New log lines are checked as they arrive, stored ones on request.
@@ -79,7 +79,7 @@ The recordings are Windows event logs, each made while an attack technique ran. 
 | Collection | Before | Now | Bundled rules alone |
 |---|---|---|---|
 | [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES), 278 files | 201 (72%) | 269 (97%) | 209 (75%) |
-| [EVTX-to-MITRE-Attack](https://github.com/mdecrevoisier/EVTX-to-MITRE-Attack), 290 files | 151 (52%) | 279 (96%) | 224 (77%) |
+| [EVTX-to-MITRE-Attack](https://github.com/mdecrevoisier/EVTX-to-MITRE-Attack), 290 files | 151 (52%) | 278 (96%) | 223 (77%) |
 
 **Recordings nobody had looked at.** Each number is the first attempt, before any rule was adjusted to that data. This is the figure to expect on new attacks.
 
@@ -98,9 +98,16 @@ What these numbers do not say:
 - Not every recording contains an attack. Some hold a health report, a protection being switched on or an ordinary login. No rule was written for those, so 100% is not a goal.
 - 114 unseen recordings from test labs are few. They cannot prove a rate such as 99%.
 
-**False alarms.** The [ordinary Windows 7 logs](https://github.com/NextronSystems/evtx-baseline) of one test machine, 130,028 records, gave 29 alerts, 12 of them with the bundled rules alone. Most followed from setting up the machine and installing programs. Servers and domain controllers were not measured. On the simulated web traffic, one community rule raised 4,915 false alarms in 100,000 events.
+**False alarms.** Two ordinary test machines from [evtx-baseline](https://github.com/NextronSystems/evtx-baseline) on which nobody attacked anything. The first count came before any rule was adjusted to the server logs.
 
-**Reader and engine.** All 3,302 rules load. The `.evtx` reader read 180,980 records without an error, after these logs had exposed one: it failed on records written without a template. On the first collection, 433,854 field values were compared with the `evtx` library and differ only in how dates are written. Of 2,434 rules compared with pySigma and SQLite, 2,430 agree on every event. The other four were examined by hand and come from the comparison: SQLite compares text case-sensitively, does not treat the text `3389` as the number, and sees lists as JSON text.
+| Machine | Records | First count | After tuning | Bundled rules alone |
+|---|---|---|---|---|
+| Windows Server 2022 | 242,133 | 17 alerts | 3 | 14, then 0 |
+| Windows 7 | 130,028 | 29 alerts | 24 | 12, then 7 |
+
+The figures after tuning come from the logs that were used for tuning, so expect something closer to the first count on a new machine. The server is a fresh, mostly idle machine without a domain, and its security log spans about two hours. A busy server and a domain controller were not measured. Tuning cost one of 568 recordings: a Defender service set to its default start type, which an ordinary update does in exactly the same way. On the simulated web traffic, one community rule raised 4,915 false alarms in 100,000 events.
+
+**Reader and engine.** All 3,302 rules load. The `.evtx` reader read 423,113 records without an error, after these logs had exposed one: it failed on records written without a template. On the first collection, 433,854 field values were compared with the `evtx` library and differ only in how dates are written. Of 2,434 rules compared with pySigma and SQLite, 2,430 agree on every event. The other four were examined by hand and come from the comparison: SQLite compares text case-sensitively, does not treat the text `3389` as the number, and sees lists as JSON text.
 
 ## Run it for real
 
