@@ -8,7 +8,20 @@ Named after the yamori (家守), the small gecko on the walls of Japanese houses
 
 A SIEM in a single Go binary. It collects logs, runs [Sigma](https://sigmahq.io) detection rules on them as they arrive, links related events into attacks, and shows the result live.
 
-![One intrusion, from the first password guess to the AWS account](docs/incidents.jpg)
+![One intrusion, from the first password guess to the AWS account](docs/screens/en/incident.webp)
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/en/overview.webp" alt="Overview"><br><b>Overview</b><br>What needs you now, and how the last day looked.</td>
+    <td width="50%" valign="top"><img src="docs/screens/en/assets.webp" alt="Assets"><br><b>Assets</b><br>Machines, accounts and addresses, ranked by risk.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/en/coverage.webp" alt="Coverage"><br><b>Coverage</b><br>Which attack techniques the rules can see.</td>
+    <td width="50%" valign="top"><img src="docs/screens/en/search.webp" alt="Events"><br><b>Events</b><br>Search every stored log line.</td>
+  </tr>
+</table>
+
+The screenshots show the demo with its simulated traffic. There is a dark theme too.
 
 ## Start
 
