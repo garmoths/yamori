@@ -1,8 +1,10 @@
 package parse
 
 import (
+	"cmp"
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +14,7 @@ import (
 
 var (
 	auditHead = regexp.MustCompile(`^(?:node=(\S+) )?type=(\S+) msg=audit\((\d{1,12})\.(\d{3}):(\d+)\): ?(.*)$`)
-	auditArg  = regexp.MustCompile(`^a\d+$`)
+	auditArg  = regexp.MustCompile(`^a(\d{1,6})(?:\[(\d{1,6})\])?$`) // a2, or a2[0] for a part of a long one
 )
 
 // Auditd parses one record of the Linux audit log. The field names are the ones the kernel
@@ -31,17 +33,8 @@ func Auditd(line string, _ time.Time) (*event.Event, error) {
 		return nil, err
 	}
 	if m[2] == "EXECVE" {
-		var args []string
-		for i := 0; ; i++ {
-			a, ok := f["a"+strconv.Itoa(i)].(string)
-			if !ok {
-				break
-			}
-			args = append(args, a)
-		}
-		if len(args) > 0 {
-			f["CommandLine"] = strings.Join(args, " ")
-			ev.Message = f["CommandLine"].(string)
+		if cmd := commandLine(f); cmd != "" {
+			f["CommandLine"], ev.Message = cmd, cmd
 		}
 	}
 	// AUID is the account that signed in, which stays the same after sudo or su.
@@ -58,6 +51,34 @@ func Auditd(line string, _ time.Time) (*event.Event, error) {
 		f["outcome"] = "failure"
 	}
 	return ev, nil
+}
+
+// commandLine joins the arguments of an EXECVE record. The kernel cuts long arguments into
+// parts and long commands into several records, of which only the first one starts with a0.
+// All of them are read, or padding a command would hide it from every rule.
+func commandLine(f map[string]any) string {
+	type part struct {
+		arg, piece int
+		text       string
+	}
+	var parts []part
+	for k, v := range f {
+		if m := auditArg.FindStringSubmatch(k); m != nil {
+			s, _ := v.(string)
+			arg, _ := strconv.Atoi(m[1])
+			piece, _ := strconv.Atoi(m[2])
+			parts = append(parts, part{arg, piece, s})
+		}
+	}
+	slices.SortFunc(parts, func(a, b part) int { return cmp.Or(a.arg-b.arg, a.piece-b.piece) })
+	var b strings.Builder
+	for i, p := range parts {
+		if i > 0 && p.arg != parts[i-1].arg {
+			b.WriteByte(' ')
+		}
+		b.WriteString(p.text)
+	}
+	return b.String()
 }
 
 // auditFields reads key=value pairs. The first value of a key wins: the kernel writes its

@@ -1,7 +1,6 @@
 package parse
 
 import (
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -64,11 +63,35 @@ func Nginx(line string, _ time.Time) (*event.Event, error) {
 // decode undoes up to three layers of percent-encoding so rules see double-encoded payloads.
 func decode(s string) string {
 	for range 3 {
-		d, err := url.QueryUnescape(s)
-		if err != nil || d == s {
+		d := unescape(s)
+		if d == s {
 			break
 		}
 		s = d
 	}
 	return strings.ToValidUTF8(s, "\uFFFD")
+}
+
+// unescape decodes what is valid and keeps the rest. Giving up at the first bad sequence, as
+// net/url does, would let a request hide everything behind one "%zz".
+func unescape(s string) string {
+	if !strings.ContainsAny(s, "%+") {
+		return s
+	}
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if n, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				b = append(b, byte(n))
+				i += 2
+				continue
+			}
+		}
+		if s[i] == '+' {
+			b = append(b, ' ')
+		} else {
+			b = append(b, s[i])
+		}
+	}
+	return string(b)
 }
