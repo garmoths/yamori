@@ -3,6 +3,7 @@ package detect
 
 import (
 	"container/list"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,7 +131,7 @@ func (d *Detector) single(r *sigma.Rule, ev *event.Event) Alert {
 	d.recent.mu.Lock()
 	defer d.recent.mu.Unlock()
 	if a, ok := d.recent.alerts.get(key); ok && ev.Time.Sub(a.LastSeen).Abs() < dedupWindow {
-		a.Count++
+		a.Count += times(ev)
 		if ev.Time.After(a.LastSeen) {
 			a.LastSeen = ev.Time
 		}
@@ -143,9 +144,29 @@ func (d *Detector) single(r *sigma.Rule, ev *event.Event) Alert {
 		return a.clone()
 	}
 	a := &Alert{ID: event.NewID(), RuleID: r.ID, Title: r.Title, Level: r.Level, Kind: "rule", Tags: r.Tags,
-		Host: ev.Host, Entity: entity, FirstSeen: ev.Time, LastSeen: ev.Time, Count: 1, EventIDs: []string{ev.ID}}
+		Host: ev.Host, Entity: entity, FirstSeen: ev.Time, LastSeen: ev.Time, Count: times(ev), EventIDs: []string{ev.ID}}
 	d.recent.alerts.put(key, a)
 	return a.clone()
+}
+
+// times is how often the message of an event was written, since syslog can fold repeats into one.
+func times(ev *event.Event) int {
+	n, _ := ev.Fields["repeated"].(int64)
+	return int(min(max(n, 1), 1_000_000))
+}
+
+// site shortens an IPv6 address to its /64 network for counting. One customer usually has at
+// least that many addresses and can use another one for every attempt.
+func site(s string) string {
+	if strings.Count(s, ":") < 2 {
+		return s
+	}
+	ip, err := netip.ParseAddr(s)
+	if err != nil || ip.Unmap().Is4() {
+		return s
+	}
+	p, _ := ip.WithZone("").Prefix(64)
+	return p.String()
 }
 
 func (a *Alert) clone() Alert {
@@ -193,8 +214,8 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 		if !ok || v == nil {
 			return Alert{}, false // events without the key do not belong to any group
 		}
-		parts[i] = sigma.Text(v)
-		entity[f] = parts[i]
+		entity[f] = sigma.Text(v)
+		parts[i] = site(entity[f])
 	}
 	var value string
 	if c.Type == sigma.ValueCount {
@@ -202,7 +223,7 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 		if !ok || v == nil {
 			return Alert{}, false
 		}
-		value = sigma.Text(v)
+		value = site(sigma.Text(v))
 	}
 
 	t.mu.Lock()
@@ -222,7 +243,9 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 	var evidence []hit
 	switch c.Type {
 	case sigma.EventCount:
-		w.add(hit{at: ev.Time, id: ev.ID}, false, c.Timespan, c.Threshold)
+		for range min(times(ev), c.Threshold) {
+			w.add(hit{at: ev.Time, id: ev.ID}, false, c.Timespan, c.Threshold)
+		}
 		evidence = w.hits
 	case sigma.ValueCount:
 		w.add(hit{ev.Time, ev.ID, value}, true, c.Timespan, c.Threshold)

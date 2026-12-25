@@ -62,3 +62,157 @@ detection:
     - CommandLine|contains: ' -e 0'
     - CommandLine|endswith: ' -D'
   condition: tool and off
+---
+title: Reverse Shell Started
+id: aac49e79-ac07-55e1-b506-2b60d1bbecd8
+name: audit_reverse_shell
+status: stable
+description: A program connects a shell to a remote host.
+level: critical
+tags:
+  - attack.execution
+  - attack.t1059.004
+logsource:
+  product: linux
+  service: auditd
+detection:
+  program:
+    type: EXECVE
+  devtcp:
+    CommandLine|contains:
+      - /dev/tcp/
+      - /dev/udp/
+  netcat:
+    CommandLine|re: '\b(nc|ncat|netcat)\b.*\s-\w*e'
+  condition: program and (devtcp or netcat)
+---
+title: Download Passed To A Shell
+id: 2bfe167b-c848-5562-900f-d2664b1a2379
+name: audit_download_run
+status: stable
+description: A script from the internet runs without being stored. Attackers and some installers do this.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1059.004
+  - attack.command_and_control
+  - attack.t1105
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    CommandLine|re: '\b(curl|wget)\b.*\|\s*(sudo\s+)?(/\S*/)?(ba|da|z|k)?sh\b'
+  condition: selection
+falsepositives:
+  - Installers that are started this way
+---
+title: SSH Key Added By A Command
+id: 30366b88-8ad5-56ed-b11b-a777ea4d2152
+name: audit_ssh_key
+status: stable
+description: Whoever owns the key can log in again at any time.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1098.004
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    CommandLine|re: '(>|\btee\b).*\.ssh/authorized_keys'
+  condition: selection
+falsepositives:
+  - Setup scripts of your own
+---
+title: Program Made To Run As Its Owner
+id: 7380fd54-73d5-5702-836d-56be3c285355
+name: audit_setuid
+status: stable
+description: With this bit, any user can start the program with the rights of its owner, often root.
+level: medium
+tags:
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.t1548.001
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    a0|endswith: chmod
+    CommandLine|re: '\s([ugoa]*\+[rwx]*s|0?[4-7][0-7]{3})\s'
+  condition: selection
+falsepositives:
+  - Installation of system packages
+---
+title: Shell History Switched Off Or Deleted
+id: e5f120a5-a97a-5ef9-94c8-522a7f0af7a4
+name: audit_history
+status: stable
+description: Later commands leave no trace in the history of the user.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1070.003
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    CommandLine|re:
+      - '\bhistory\s+-c\b'
+      - '\bunset\s+HISTFILE\b'
+      - '\bHISTFILE=/dev/null\b'
+      - '\b(rm|shred|truncate|ln)\b.*\.(bash|zsh)_history\b'
+  condition: selection
+---
+title: Container Started With Access To The Whole Host
+id: 5debad09-6a1b-55b6-a554-5df1b635bbf5
+name: audit_container_escape
+status: stable
+description: Whoever controls this container controls the machine.
+level: medium
+tags:
+  - attack.privilege_escalation
+  - attack.t1611
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    a0|endswith:
+      - docker
+      - podman
+    CommandLine|re: '\s(run|create)\s'
+  access:
+    CommandLine|re: '\s(--privileged|--pid[= ]host|(-v|--volume)[= ]?/:/)'
+  condition: selection and access
+falsepositives:
+  - Monitoring agents that run in a container
+---
+title: Cryptocurrency Miner Started
+id: ff9f4c61-11e2-5f41-aec5-f3c4a5cf087a
+name: audit_miner
+status: stable
+description: Often the first thing an attacker installs, and a sign that they can run any program.
+level: high
+tags:
+  - attack.impact
+  - attack.t1496
+logsource:
+  product: linux
+  service: auditd
+detection:
+  selection:
+    type: EXECVE
+    CommandLine|re|i:
+      - 'stratum2?\+(tcp|ssl|tls)://'
+      - '\b(xmrig|minerd|cpuminer|ccminer)\b'
+  condition: selection

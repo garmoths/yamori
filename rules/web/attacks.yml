@@ -103,3 +103,138 @@ detection:
   answered:
     sc-status: 200
   condition: location and answered
+---
+title: Cross-Site Scripting Attempt
+id: ccf6fa0c-e366-5d96-9a1b-19ab4eb7aeb2
+name: web_xss
+status: stable
+description: Script code in the request, after decoding.
+level: medium
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.t1059.007
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-decoded|re|i:
+      - '<script[\s/>]'
+      - '<(img|svg|body|iframe|input|video|details)\b[^>]*[\s/]on\w+\s*='
+      - 'javascript:[^&]*\('
+  condition: selection
+falsepositives:
+  - Editors that send HTML in the address
+---
+title: Command Injection Attempt
+id: 6bc04220-81f8-5789-bb97-dbbfacb14252
+name: web_command
+status: stable
+description: A shell command behind a separator in the request, after decoding.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.execution
+  - attack.t1059.004
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-decoded|re|i: '(;|\||`|\$\(|&&)\s*(/\w+/)*(id|whoami|uname|wget|curl|nc|ncat|bash|sh|cat|sleep|ping|nslookup|powershell)(\s|[;|)`]|$)'
+  condition: selection
+---
+title: Shellshock Exploitation Attempt
+id: 3b904fbb-56d6-5321-bee2-f221d6207f5f
+name: web_shellshock
+status: stable
+description: A function definition in a header, which old versions of bash run as a command.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.t1059.004
+logsource:
+  category: webserver
+detection:
+  agent:
+    cs-user-agent|contains: '() {'
+  referer:
+    cs-referer|contains: '() {'
+  uri:
+    cs-uri-decoded|contains: '() {'
+  condition: 1 of them
+---
+title: Cloud Keys Requested Through Web Server
+id: 0719c2f2-b335-5fb1-946a-bcd7cf3ecc9e
+name: web_ssrf_metadata
+status: stable
+description: The request makes the server ask the metadata service of its cloud, which hands out access keys.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.credential_access
+  - attack.t1552.005
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-decoded|contains:
+      - 169.254.169.254
+      - metadata.google.internal
+      - fd00:ec2::254
+  condition: selection
+---
+title: PHP Stream Wrapper In Request
+id: f282d617-e56d-548c-8d3f-f08b804a6f00
+name: web_php_wrapper
+status: stable
+description: php:// and similar addresses read source code or run code through a careless include.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-decoded|re|i: '\b(php://(filter|input)|phar://|expect://|data://text/plain)'
+  condition: selection
+---
+title: Spring4Shell Exploitation Attempt
+id: 927056ff-24b2-508f-b5ba-062cad090e97
+name: web_spring4shell
+status: stable
+description: The request changes the class loader of a Java application.
+level: critical
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - cve.2022.22965
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-decoded|re|i: 'class\.module\.classLoader'
+  condition: selection
+---
+title: Secret File Downloaded From Web Server
+id: 9b9e178c-bc04-5994-bf6f-23fc0870a6ea
+name: web_secret_file
+status: stable
+description: A file with passwords, keys or source code was handed out. Change what it contained.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1552.001
+logsource:
+  category: webserver
+detection:
+  file:
+    cs-uri-stem|re|i: '/(\.env(\.(local|prod|production|backup|bak|old))?|\.git/(config|head|index)|\.aws/credentials|\.ssh/\w+|\.htpasswd|wp-config\.php\.(bak|old|save|txt))$'
+  answered:
+    sc-status: 200
+  condition: file and answered
+falsepositives:
+  - Applications that answer every address with the same page

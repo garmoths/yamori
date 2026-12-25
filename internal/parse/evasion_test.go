@@ -9,7 +9,7 @@ import (
 func TestDecodeSurvivesBadSequences(t *testing.T) {
 	for in, want := range map[string]string{
 		"/?a=%3Cb%3E": "/?a=<b>", "/?x=%zz&a=%3Cb%3E": "/?x=%zz&a=<b>", "/?x=%&a=%3Cb%3E": "/?x=%&a=<b>",
-		"/?a=%253Cb%253E&x=%g1": "/?a=<b>&x=%g1", "/a+b%": "/a b%", "/%4": "/%4", "/%e4": "/\uFFFD", "/%+1": "/% 1", "": "",
+		"/?a=%253Cb%253E&x=%g1": "/?a=<b>&x=%g1", "/a+b%?c+d%": "/a+b%?c d%", "/%4": "/%4", "/%e4": "/\uFFFD", "/%+1": "/%+1", "": "",
 	} {
 		if got := decode(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)

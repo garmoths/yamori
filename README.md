@@ -63,7 +63,7 @@ The installer and the services have only been tested against an imitated system 
 - **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, Windows event logs, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
-- **Ships 267 rules** for Windows, Linux, web servers, your own applications, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
+- **Ships 288 rules** for Windows, Linux, web servers, your own applications, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
 - **Has rule packs**: Basic, Balanced and Wide add none, 1,716 or 3,302 rules of the [SigmaHQ](https://github.com/SigmaHQ/sigma) project. A trial on your own stored events shows how many more alerts a pack would raise. Only rules for logs that arrive are loaded.
 - **Works without a server**: `yamori check` and `yamori watch` look at the machine they run on, `yamori scan` at Windows `.evtx` files or copied text logs. Formats are recognized by content.
 - **Works from the terminal**: a live view, search, and closing alerts, with JSON output and exit codes for scripts.

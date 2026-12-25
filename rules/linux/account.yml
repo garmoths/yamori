@@ -16,3 +16,65 @@ detection:
       - 'new user:'
       - ', UID=0,'
   condition: selection
+---
+title: User Added To Administrator Group
+id: 0a91873c-6c3e-59e2-ac75-b55977c67b3b
+name: admin_group
+status: stable
+description: Members of these groups can get full root rights.
+level: medium
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1098.007
+logsource:
+  product: linux
+detection:
+  program:
+    process:
+      - usermod
+      - useradd
+      - gpasswd
+      - adduser
+  added:
+    message|re:
+      - '^add ''[^'']+'' to group ''(root|sudo|wheel|admin|docker|lxd)'''
+      - '^user \S+ added by \S+ to group (root|sudo|wheel|admin|docker|lxd)$'
+  condition: program and added
+falsepositives:
+  - A new administrator
+---
+title: Failed Switch To Another User
+id: 6dfd7af2-116b-500f-a80e-708e7e8c0e72
+name: su_failed
+status: stable
+description: Building block for the correlation below.
+level: low
+logsource:
+  product: linux
+detection:
+  selection:
+    action: login
+    outcome: failure
+    pam_service|startswith: su
+  condition: selection
+---
+title: Password Guessing With su
+id: 398eebed-dcca-52c3-bfdf-73ef7a809322
+name: su_guessing
+status: stable
+description: Someone who is already on the machine tries passwords of another account.
+level: medium
+tags:
+  - attack.privilege_escalation
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - su_failed
+  group-by:
+    - host
+  timespan: 5m
+  condition:
+    gte: 5

@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -10,9 +11,9 @@ import (
 )
 
 var (
-	rfc3164 = regexp.MustCompile(`^(?:<(\d{1,3})>)?([A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}) (\S+) ([^\s:\[]+)(?:\[(\d+)\])?: ?(.*)$`)
+	rfc3164 = regexp.MustCompile(`^(?:<(\d{1,3})>)?([A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}(?:\.\d{1,9})?) (\S+) ([^\s:\[]+)(?:\[(\d+)\])?: ?(.*)$`)
 	// Debian 12, Ubuntu 24.04 and later write files with full timestamps.
-	isoFile = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\S+) (\S+) ([^\s:\[]+)(?:\[(\d+)\])?: ?(.*)$`)
+	isoFile = regexp.MustCompile(`^(?:<(\d{1,3})>)?(\d{4}-\d{2}-\d{2}[T ]\d{2}:\S+) (\S+) ([^\s:\[]+)(?:\[(\d+)\])?: ?(.*)$`)
 	rfc5424 = regexp.MustCompile(`^<(\d{1,3})>1 (\S+) (\S+) (\S+) (\S+) (\S+) (-|(?:\[(?:[^\]\\]|\\.)*\])+) ?(.*)$`)
 
 	// The user name is attacker controlled and may itself contain " from 1.2.3.4 port 22".
@@ -20,7 +21,15 @@ var (
 	// wrote, so a crafted user name cannot spoof the source address.
 	sshAuth    = regexp.MustCompile(`^(Failed|Accepted) (\S+) for (invalid user )?(.*) from (\S+) port (\d+)(?: ssh2)?(?:: .*)?$`)
 	sshInvalid = regexp.MustCompile(`^Invalid user (.*) from (\S+)(?: port (\d+))?$`)
-	sudoCmd    = regexp.MustCompile(`^\s*(\S+) : (?:(.+?) ; )?TTY=(\S+) ; PWD=(.*?) ; USER=(\S+) ;(?: .*?;)? COMMAND=(.*)$`)
+	// What sshd writes when a client leaves without having tried a password, for example because
+	// only keys are accepted. The address is the last one here too.
+	sshAborted = regexp.MustCompile(`^(?:Connection (?:closed|reset) by|Disconnected from) (authenticating|invalid) user (.*) (\S+) port (\d+)(?: \[preauth\])?$`)
+	sshError   = regexp.MustCompile(`^error: (maximum authentication attempts exceeded|PAM: .*?) for (invalid user |illegal user )?(.*) from (\S+?)(?: port (\d+))?(?: ssh2)?(?: \[preauth\])?$`)
+	// rsyslog can shorten repeated messages.
+	repeated = regexp.MustCompile(`^message repeated (\d{1,6}) times: \[ ?(.*)\]$`)
+	pamFail  = regexp.MustCompile(`^pam_\w+\(([\w.@-]+):auth\): authentication failure;.* rhost=(\S*)(?: +user=(.*))?$`)
+	cronCmd  = regexp.MustCompile(`^\((.+?)\) CMD \((.*)\)$`)
+	sudoCmd  = regexp.MustCompile(`^\s*(\S+) : (?:(.+?) ; )?TTY=(\S+) ; PWD=(.*?) ; USER=(\S+) ;(?: .*?;)? COMMAND=(.*)$`)
 )
 
 // Syslog parses RFC 3164 and RFC 5424 lines and the files of newer rsyslog versions, and enriches sshd and sudo messages.
@@ -42,12 +51,12 @@ func Syslog(line string, now time.Time) (*event.Event, error) {
 		ev.Time = inferYear(t, now)
 		ev.Host, ev.Message = m[3], m[6]
 	} else if m := isoFile.FindStringSubmatch(line); m != nil {
-		t, err := time.Parse(time.RFC3339Nano, m[1])
-		if err != nil {
+		t, ok := parseTime(m[2], now.Location())
+		if !ok {
 			return nil, ErrFormat
 		}
-		app, pid = m[3], m[4]
-		ev.Time, ev.Host, ev.Message = t, m[2], m[5]
+		pri, app, pid = m[1], m[4], m[5]
+		ev.Time, ev.Host, ev.Message = t, m[3], m[6]
 	} else {
 		return nil, ErrFormat
 	}
@@ -70,6 +79,10 @@ func enrich(ev *event.Event, app string) {
 	if app != "" {
 		ev.Fields["process"] = app
 	}
+	if m := repeated.FindStringSubmatch(ev.Message); m != nil {
+		ev.Fields["repeated"], _ = strconv.ParseInt(m[1], 10, 64)
+		ev.Message = m[2]
+	}
 	switch app {
 	case "sshd", "sshd-session", "sshd-auth":
 		ev.Source.Service = "sshd"
@@ -80,15 +93,39 @@ func enrich(ev *event.Event, app string) {
 	case "kernel":
 		ev.Source.Service = "kernel"
 		enrichKernel(ev)
+	case "CRON", "cron", "crond":
+		ev.Source.Service = "cron"
+		if m := cronCmd.FindStringSubmatch(ev.Message); m != nil {
+			// The account the job runs as did not do anything itself, so it is not the "user".
+			ev.Fields["action"], ev.Fields["target_user"], ev.Fields["CommandLine"] = "cron", m[1], m[2]
+		}
 	default:
 		ev.Source.Service = app
+		enrichPAM(ev)
+	}
+}
+
+// enrichPAM reads the failures of su, login, vsftpd and other programs. sshd and sudo describe
+// theirs better in messages of their own.
+func enrichPAM(ev *event.Event) {
+	m := pamFail.FindStringSubmatch(ev.Message)
+	if m == nil {
+		return
+	}
+	f := ev.Fields
+	f["action"], f["outcome"], f["pam_service"] = "login", "failure", m[1]
+	if m[3] != "" {
+		f["user"] = m[3]
+	}
+	if ip, err := netip.ParseAddr(m[2]); err == nil {
+		f["src_ip"] = ip.String()
 	}
 }
 
 // inferYear picks the year that puts t closest to now without being over a day ahead,
 // so December lines read in January are dated to the previous year.
 func inferYear(t, now time.Time) time.Time {
-	t = time.Date(now.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, now.Location())
+	t = time.Date(now.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), now.Location())
 	if t.After(now.Add(24 * time.Hour)) {
 		t = t.AddDate(-1, 0, 0)
 	}
@@ -114,6 +151,12 @@ func enrichSSH(ev *event.Event) {
 		f["src_port"], _ = strconv.ParseInt(m[6], 10, 64)
 	} else if m := sshInvalid.FindStringSubmatch(ev.Message); m != nil {
 		f["action"], f["user"], f["src_ip"], f["user_exists"] = "invalid_user", m[1], m[2], false
+	} else if m := sshAborted.FindStringSubmatch(ev.Message); m != nil {
+		// Not a failed login: sshd writes this line in addition to those about passwords.
+		f["action"], f["user_exists"], f["user"], f["src_ip"] = "login_aborted", m[1] != "invalid", m[2], m[3]
+		f["src_port"], _ = strconv.ParseInt(m[4], 10, 64)
+	} else if m := sshError.FindStringSubmatch(ev.Message); m != nil {
+		f["action"], f["reason"], f["user_exists"], f["user"], f["src_ip"] = "login_error", m[1], m[2] == "", m[3], m[4]
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -81,7 +82,7 @@ func Finish(ev *event.Event, now time.Time) {
 
 // JSON parses an object. The reserved key "logsource" selects routing; time and host
 // are taken from the first common field name present.
-func JSON(line string, _ time.Time) (*event.Event, error) {
+func JSON(line string, now time.Time) (*event.Event, error) {
 	dec := json.NewDecoder(bytes.NewReader([]byte(line)))
 	dec.UseNumber()
 	var m map[string]any
@@ -106,12 +107,14 @@ func JSON(line string, _ time.Time) (*event.Event, error) {
 		return nil, err
 	}
 	ev.Fields = fields
-	for _, k := range []string{"@timestamp", "timestamp", "time", "UtcTime", "eventTime"} {
-		if s, ok := fields[k].(string); ok {
-			if t, ok := parseTime(s); ok {
-				ev.Time = t
-				break
-			}
+	for _, k := range []string{"@timestamp", "timestamp", "time", "UtcTime", "eventTime", "ts"} {
+		t, ok := epoch(fields[k])
+		if s, text := fields[k].(string); text {
+			t, ok = parseTime(s, time.UTC)
+		}
+		if ok {
+			ev.Time = t
+			break
 		}
 	}
 	ev.Host = first(fields, "host", "hostname", "host.name", "Computer")
@@ -121,13 +124,34 @@ func JSON(line string, _ time.Time) (*event.Event, error) {
 	return ev, nil
 }
 
-func parseTime(s string) (time.Time, bool) {
-	for _, l := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999", "2006-01-02T15:04:05.999999999"} {
-		if t, err := time.Parse(l, s); err == nil {
+// parseTime reads the usual ways to write a time. One without a zone is in loc.
+func parseTime(s string, loc *time.Location) (time.Time, bool) {
+	for _, l := range []string{time.RFC3339Nano, "2006-01-02T15:04:05Z0700", "2006-01-02 15:04:05", "2006-01-02T15:04:05",
+		"2006-01-02 15:04:05Z07:00", "2006-01-02 15:04:05Z0700", "2006-01-02 15:04:05 Z0700", "02/Jan/2006:15:04:05 -0700"} {
+		if t, err := time.ParseInLocation(l, s, loc); err == nil {
 			return t, true
 		}
 	}
 	return time.Time{}, false
+}
+
+// epoch reads a number since 1970 and tells seconds, milliseconds, microseconds and nanoseconds
+// apart by their size. Numbers that would be before 2001 are something else, such as a duration.
+func epoch(v any) (time.Time, bool) {
+	var n float64
+	switch t := v.(type) {
+	case int64:
+		n = float64(t)
+	case float64:
+		n = t
+	}
+	if !(n >= 1e9 && n < 1e20) {
+		return time.Time{}, false
+	}
+	for n >= 1e11 {
+		n /= 1000
+	}
+	return time.UnixMicro(int64(math.Round(n * 1e6))), true
 }
 
 func first(f map[string]any, keys ...string) string {

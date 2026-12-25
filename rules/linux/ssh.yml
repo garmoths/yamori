@@ -86,3 +86,39 @@ correlation:
   group-by:
     - src_ip
   timespan: 30m
+---
+title: SSH Connection Ended Before Login
+id: f1da8485-4b2b-53b2-af71-d1a08fbfc682
+name: ssh_aborted
+status: stable
+description: Building block for the correlation below.
+level: informational
+logsource:
+  product: linux
+  service: sshd
+detection:
+  selection:
+    action: login_aborted
+  condition: selection
+---
+title: Many SSH Connections Ended Before Login
+id: 06e67c25-2efc-5730-bf47-95c233335d3a
+name: ssh_probing
+status: stable
+description: One address tries accounts on a server that accepts no password. It cannot get in this way, but it is looking for a way in.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1110
+  - attack.reconnaissance
+correlation:
+  type: event_count
+  rules:
+    - ssh_aborted
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    gte: 20
+falsepositives:
+  - Monitoring with a wrong key

@@ -116,3 +116,22 @@ detection:
   selection:
     outcome: low
   condition: selection
+---
+title: Password Known But Second Step Missing
+id: 3f0aa10e-fe2d-549b-8c94-59b2c80264ea
+name: yamori_half_login
+status: stable
+description: Someone entered the right password for Yamori and did not go on. If this was not you, change the password.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1078
+logsource:
+  product: yamori
+  service: auth
+detection:
+  selection:
+    outcome: unfinished
+  condition: selection
+falsepositives:
+  - A sign-in that was broken off

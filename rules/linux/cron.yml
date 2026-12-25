@@ -1,0 +1,23 @@
+title: Suspicious Cron Job
+id: b27554b5-195f-57e6-9584-8c47ecea58f5
+name: cron_suspicious
+status: stable
+description: A scheduled command downloads and runs something, opens a connection or starts from a temporary directory.
+level: high
+tags:
+  - attack.persistence
+  - attack.execution
+  - attack.t1053.003
+logsource:
+  product: linux
+  service: cron
+detection:
+  download:
+    CommandLine|re: '\b(curl|wget)\b.*\|\s*(/\S*/)?(ba|da|z|k)?sh\b'
+  connection:
+    CommandLine|contains: /dev/tcp/
+  place:
+    CommandLine|re: '^\s*((ba|da|z)?sh\s+)?(/tmp|/var/tmp|/dev/shm)/'
+  condition: 1 of them
+falsepositives:
+  - Jobs of your own that work this way

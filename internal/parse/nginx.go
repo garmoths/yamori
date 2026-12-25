@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,6 +22,12 @@ func Nginx(line string, _ time.Time) (*event.Event, error) {
 	rest := line
 	if site != nil {
 		rest = line[len(site[0]):]
+	}
+	if site == nil { // the same without a port, as in "$host $remote_addr"
+		name, after, _ := strings.Cut(line, " ")
+		if ip, _, _ := strings.Cut(after, " "); !isIP(name) && isIP(ip) {
+			site, rest = []string{"", name}, after
+		}
 	}
 	m := combined.FindStringSubmatch(rest)
 	if m == nil {
@@ -50,9 +57,9 @@ func Nginx(line string, _ time.Time) (*event.Event, error) {
 	// Malformed request lines are common in attacks, so they are kept rather than rejected.
 	if p := strings.SplitN(m[4], " ", 3); len(p) == 3 {
 		f["cs-method"], f["cs-uri"], f["cs-version"] = p[0], p[1], p[2]
-		f["cs-uri-decoded"] = decode(p[1])
 		stem, query, _ := strings.Cut(p[1], "?")
 		f["cs-uri-stem"], f["cs-uri-query"] = stem, query
+		f["cs-uri-decoded"] = decode(p[1])
 	} else {
 		f["malformed_request"] = m[4]
 	}
@@ -60,21 +67,24 @@ func Nginx(line string, _ time.Time) (*event.Event, error) {
 		Source: event.LogSource{Product: "nginx", Service: "access", Category: "webserver"}}, nil
 }
 
+func isIP(s string) bool { _, err := netip.ParseAddr(s); return err == nil }
+
 // decode undoes up to three layers of percent-encoding so rules see double-encoded payloads.
-func decode(s string) string {
+func decode(uri string) string {
+	path, query, found := strings.Cut(uri, "?")
 	for range 3 {
-		d := unescape(s)
-		if d == s {
-			break
-		}
-		s = d
+		path, query = unescape(path, false), unescape(query, true)
 	}
-	return strings.ToValidUTF8(s, "\uFFFD")
+	if found {
+		path += "?" + query
+	}
+	return strings.ToValidUTF8(path, "\uFFFD")
 }
 
 // unescape decodes what is valid and keeps the rest. Giving up at the first bad sequence, as
-// net/url does, would let a request hide everything behind one "%zz".
-func unescape(s string) string {
+// net/url does, would let a request hide everything behind one "%zz". A plus sign only stands
+// for a space in the query.
+func unescape(s string, plus bool) string {
 	if !strings.ContainsAny(s, "%+") {
 		return s
 	}
@@ -87,7 +97,7 @@ func unescape(s string) string {
 				continue
 			}
 		}
-		if s[i] == '+' {
+		if s[i] == '+' && plus {
 			b = append(b, ' ')
 		} else {
 			b = append(b, s[i])

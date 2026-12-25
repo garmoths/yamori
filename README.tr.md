@@ -44,7 +44,7 @@ sudo ./yamori check
 ## Neler yapar
 
 - Linux, Windows, web sunucusu, AWS ve güvenlik duvarı kayıtlarını okur.
-- MITRE ATT&CK ile eşlenmiş 267 kuralla gelir. İstenirse SigmaHQ topluluğunun 3.302 kuralını da kullanır.
+- MITRE ATT&CK ile eşlenmiş 288 kuralla gelir. İstenirse SigmaHQ topluluğunun 3.302 kuralını da kullanır.
 - Yeni bir kural paketi açılmadan önce, son yedi günün kayıtlarında kaç alarm daha çıkacağını gösterir.
 - Alarmları birleştirir, saldırıyı adım adım yeniden oynatır, rapor üretir.
 - Yönetim panellerine küçük bir pencere olarak eklenebilir.

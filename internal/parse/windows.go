@@ -131,7 +131,7 @@ func Windows(line string, _ time.Time) (*event.Event, error) {
 	if s, ok := system["TimeCreated_SystemTime"].(string); ok {
 		stamp = s
 	}
-	when, _ := parseTime(stamp)
+	when, _ := parseTime(stamp, time.UTC)
 	return WindowsRecord(when, system, data)
 }
 
