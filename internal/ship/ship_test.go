@@ -1,11 +1,13 @@
 package ship
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -59,7 +61,7 @@ func newServer(t *testing.T, status ...int) *fakeServer {
 func (f *fakeServer) wait(t *testing.T, want string) {
 	t.Helper()
 	got := ""
-	for range 1500 { // the race detector is slow on a busy machine
+	for range 800 { // the race detector is slow on a busy machine
 		f.mu.Lock()
 		got = f.got.String()
 		f.mu.Unlock()
@@ -162,4 +164,133 @@ func TestStopsOnBadToken(t *testing.T) {
 	if b, _ := os.ReadFile(p + ".state"); !strings.Contains(string(b), `"offset":0`) {
 		t.Errorf("position moved for a batch that was never accepted: %s", b)
 	}
+}
+
+func rename(t *testing.T, from, to string, age time.Duration) {
+	t.Helper()
+	if err := errors.Join(os.Rename(from, to), os.Chtimes(to, time.Time{}, time.Now().Add(-age))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What was written between the last look and a rotation is in the renamed file.
+func TestRotatedWhileStopped(t *testing.T) {
+	t.Parallel()
+	f := newServer(t)
+	p := filepath.Join(t.TempDir(), "auth.log")
+	write(t, p+".2", "older file, never read here\n")
+	write(t, p+".5.gz", "not text")
+	write(t, p, "one\n")
+	stop := run(t, f, p)
+	f.wait(t, "one\n")
+	stop()
+	write(t, p, "two\n")
+	rename(t, p, p+"-20261223", 2*time.Hour)
+	write(t, p, "three\n")
+	rename(t, p, p+"-20261224", time.Hour) // rotated twice
+	write(t, p, "four\n")
+	if err := os.Chtimes(p+".2", time.Time{}, time.Now().Add(-9*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	stop = run(t, f, p)
+	f.wait(t, "one\ntwo\nthree\nfour\n")
+	stop()
+	run(t, f, p)
+	write(t, p, "five\n")
+	f.wait(t, "one\ntwo\nthree\nfour\nfive\n")
+}
+
+// copytruncate: the file has grown beyond the old position before the next look.
+func TestTruncatedAndGrown(t *testing.T) {
+	t.Parallel()
+	f := newServer(t)
+	p := filepath.Join(t.TempDir(), "x.log")
+	write(t, p, "a1\na2\n")
+	stop := run(t, f, p)
+	f.wait(t, "a1\na2\n")
+	stop() // so that everything below happens between two looks
+	write(t, p+".1", "a1\na2\na3\n")
+	if err := os.Truncate(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	write(t, p, "b1\nb2\nb3\nb4\n")
+	run(t, f, p)
+	f.wait(t, "a1\na2\na3\nb1\nb2\nb3\nb4\n")
+
+	// The same while the agent runs, without a copy.
+	s := &Shipper{Path: filepath.Join(t.TempDir(), "y.log"), Poll: time.Millisecond}
+	var got strings.Builder
+	s.Sink = func(b []byte) { got.Write(b) }
+	write(t, s.Path, "a1\n")
+	step := func() {
+		for more := true; more; {
+			var err error
+			if more, err = s.step(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	step()
+	if err := os.Truncate(s.Path, 0); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s.Path, "b1\nb2\n")
+	step()
+	if got.String() != "a1\nb1\nb2\n" {
+		t.Errorf("%q", got.String())
+	}
+}
+
+// A proxy that limits the size of requests must not stop the agent for good.
+func TestSmallerRequestsWhenRefused(t *testing.T) {
+	t.Parallel()
+	f := newServer(t)
+	inner := f.Config.Handler
+	var refused int
+	f.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if len(b) > 20<<10 {
+			refused++
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		inner.ServeHTTP(w, r)
+	})
+	var want strings.Builder
+	r := rand.New(rand.NewPCG(1, 1))
+	for range 5000 { // does not compress well
+		fmt.Fprintf(&want, "%x %x\n", r.Uint64(), r.Uint64())
+	}
+	p := filepath.Join(t.TempDir(), "x.log")
+	write(t, p, want.String())
+	run(t, f, p)
+	f.wait(t, want.String())
+	if refused == 0 || refused > 8 {
+		t.Errorf("%d requests were refused", refused)
+	}
+}
+
+// The answer to the first batch was lost, then the log was rotated. Neither file may be
+// mistaken for the other.
+func TestRotatedBeforeTheFirstAnswer(t *testing.T) {
+	t.Parallel()
+	f := newServer(t)
+	p := filepath.Join(t.TempDir(), "x.log")
+	write(t, p, "one\n")
+	stop := run(t, f, p)
+	f.wait(t, "one\n")
+	stop()
+	b, err := os.ReadFile(p + ".state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte(`"offset":4`), []byte(`"offset":0`), 1)
+	if err := os.WriteFile(p+".state", b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rename(t, p, p+".1", time.Minute)
+	write(t, p, "a new file\n")
+	run(t, f, p)
+	f.wait(t, "one\na new file\n")
 }

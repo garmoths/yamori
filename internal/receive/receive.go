@@ -27,6 +27,7 @@ const (
 	maxPerPeer  = 32
 	maxSenders  = 1000
 	maxRefused  = 50
+	maxNames    = 500
 	batchSize   = 1000
 	batchWait   = 100 * time.Millisecond
 	waiting     = 20_000 // messages held for the pipeline
@@ -64,10 +65,12 @@ type Receiver struct {
 	udp     net.PacketConn
 	tcp     []net.Listener
 
-	mu      sync.Mutex
-	senders map[netip.Addr]*Sender
-	refused int
-	conns   map[net.Conn]netip.Addr
+	mu        sync.Mutex
+	senders   map[netip.Addr]*Sender
+	refused   int
+	names     map[netip.Addr]map[string]bool // used by each sender since namesFrom
+	namesFrom time.Time
+	conns     map[net.Conn]netip.Addr
 }
 
 // Listen opens the sockets. submit hands events to the pipeline; an error means that it has
@@ -197,6 +200,29 @@ func (r *Receiver) note(ip netip.Addr, host string, allowed bool) {
 	}
 }
 
+// known limits how many machines one sender can add to the list of machines, since it chooses
+// the names itself. A relay for many machines stays far below that.
+func (r *Receiver) known(ip netip.Addr, host string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now := time.Now(); now.Sub(r.namesFrom) > 24*time.Hour {
+		r.names, r.namesFrom = map[netip.Addr]map[string]bool{}, now
+	}
+	names := r.names[ip]
+	if names == nil {
+		if len(r.names) >= maxSenders {
+			return false
+		}
+		names = map[string]bool{}
+		r.names[ip] = names
+	}
+	if !names[host] && len(names) >= maxNames {
+		return false
+	}
+	names[host] = true
+	return true
+}
+
 func peer(a net.Addr) netip.Addr {
 	p, _ := netip.ParseAddrPort(a.String())
 	return p.Addr().Unmap().WithZone("")
@@ -216,6 +242,8 @@ func (r *Receiver) read(msg []byte, ip netip.Addr) (*event.Event, bool) {
 	r.note(ip, ev.Host, true)
 	if ev.Host == "" {
 		ev.Host = ip.String()
+	} else if !r.known(ip, ev.Host) {
+		ev.Fields["claimed_host"], ev.Host = ev.Host, ip.String()
 	}
 	// Where it came from is set here and never taken from the message.
 	ev.Fields["agent"] = "syslog/" + ip.String()
@@ -338,19 +366,15 @@ func next(br *bufio.Reader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if b[0] >= '1' && b[0] <= '9' { // messages start with "<", so this is a length
-		head, err := br.Peek(7)
-		digits, _, found := strings.Cut(string(head), " ")
-		n, bad := strconv.Atoi(digits)
-		if !found && err != nil {
-			return nil, err
-		} else if !found || bad != nil || n > maxMessage {
+	if b[0] >= '1' && b[0] <= '9' {
+		if n, digits := length(br); n > maxMessage {
 			return nil, errFraming
+		} else if n > 0 {
+			br.Discard(digits + 1)
+			msg := make([]byte, n)
+			got, err := io.ReadFull(br, msg)
+			return msg[:got], err
 		}
-		br.Discard(len(digits) + 1)
-		msg := make([]byte, n)
-		got, err := io.ReadFull(br, msg)
-		return msg[:got], err
 	}
 	line, err := br.ReadSlice('\n')
 	if !errors.Is(err, bufio.ErrBufferFull) {
@@ -361,6 +385,28 @@ func next(br *bufio.Reader) ([]byte, error) {
 		_, err = br.ReadSlice('\n')
 	}
 	return line, err
+}
+
+// length reads a length in front of a message without consuming it. A number alone does not
+// make one: devices that send no priority begin with a date or a counter. After a length comes
+// a space and the "<" of the message.
+func length(br *bufio.Reader) (n, digits int) {
+	for i := 1; i <= 12; i++ {
+		b, err := br.Peek(i)
+		if err != nil {
+			return 0, 0
+		}
+		if c := b[i-1]; c == ' ' {
+			if b, err = br.Peek(i + 1); err != nil || b[i] != '<' {
+				return 0, 0
+			}
+			return n, i - 1
+		} else if c < '0' || c > '9' {
+			return 0, 0
+		}
+		n = n*10 + int(b[i-1]-'0')
+	}
+	return 0, 0
 }
 
 // forward collects messages into batches and waits when the pipeline is full.

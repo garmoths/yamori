@@ -95,7 +95,7 @@ func TestFramings(t *testing.T) {
 		}
 	}
 	bad := dial(t, "tcp", at(r, 1))
-	fmt.Fprint(bad, "99999999 x")
+	fmt.Fprint(bad, "99999999 <13>x")
 	if _, err := bufio.NewReader(bad).ReadByte(); err == nil {
 		t.Error("connection with a broken length stays open")
 	}
@@ -208,5 +208,39 @@ func TestLossRaisesAnAlert(t *testing.T) {
 	}
 	if a := detect.New(e).Process(lostEvent(3)); len(a) != 1 || a[0].Title != "Syslog Messages Lost" {
 		t.Errorf("%+v", a)
+	}
+}
+
+// Devices that send no priority begin with a date or a counter, which is not a length.
+func TestLinesThatStartWithADigit(t *testing.T) {
+	t.Parallel()
+	r, s := start(t, "127.0.0.0/8", Config{Addr: "127.0.0.1:0"})
+	c := dial(t, "tcp", at(r, 1))
+	fmt.Fprint(c, "2026-12-25T13:00:00+03:00 sw-1 app: one\n123: %SYS-5-CONFIG_I: two\n12 monkeys\n1234567890123456 x\n5 <1>ab7 <1>last")
+	c.(*net.TCPConn).CloseWrite()
+	evs := s.wait(t, 6)
+	for i, want := range []string{"one", "two", "12 monkeys", "1234567890123456 x", "ab", "last"} {
+		if !strings.Contains(evs[i].Message, want) {
+			t.Errorf("%d: %q", i, evs[i].Message)
+		}
+	}
+	if evs[0].Host != "sw-1" {
+		t.Errorf("host %q", evs[0].Host)
+	}
+}
+
+func TestOneSenderCannotFillTheListOfMachines(t *testing.T) {
+	t.Parallel()
+	r, _ := start(t, "127.0.0.0/8", Config{Addr: "127.0.0.1:0"})
+	hosts, now := map[string]bool{}, time.Now().Format("Jan _2 15:04:05")
+	for i := range 2 * maxNames {
+		ev, _ := r.read(fmt.Appendf(nil, "<13>%s forged-%d app: x", now, i), netip.MustParseAddr("10.0.0.1"))
+		hosts[ev.Host] = true
+	}
+	if len(hosts) != maxNames+1 || !hosts["10.0.0.1"] {
+		t.Errorf("%d machines", len(hosts))
+	}
+	if ev, _ := r.read([]byte("<13>"+now+" real app: x"), netip.MustParseAddr("10.0.0.2")); ev.Host != "real" {
+		t.Errorf("another sender: %q", ev.Host)
 	}
 }
