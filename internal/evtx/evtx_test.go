@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +18,7 @@ type file struct {
 	b     []byte
 	names map[string]int
 	def   int
+	plain bool // record without a template
 }
 
 func u16(v int) []byte { return binary.LittleEndian.AppendUint16(nil, uint16(v)) }
@@ -45,11 +47,15 @@ func (f *file) name(s string) {
 }
 
 func (f *file) open(s string, attrs bool) {
+	kind := byte(0x01)
 	if attrs {
-		f.put([]byte{0x41}, u16(0xffff), u32(0))
-	} else {
-		f.put([]byte{0x01}, u16(0xffff), u32(0))
+		kind = 0x41
 	}
+	f.put([]byte{kind})
+	if !f.plain {
+		f.put(u16(0xffff))
+	}
+	f.put(u32(0))
 	f.name(s)
 	if attrs {
 		f.put(u32(0))
@@ -163,6 +169,39 @@ func TestRead(t *testing.T) {
 	}
 	if y := recs[0].Time.Year(); y != 2023 {
 		t.Errorf("time %v", recs[0].Time)
+	}
+}
+
+// Logs that were filtered or saved again hold records that spell everything out.
+func TestRecordWithoutTemplate(t *testing.T) {
+	recs, errs := all(build(func(f *file) {
+		f.plain = true
+		start := len(f.b)
+		f.put(u32(0x2a2a), u32(0), u64(1), u64(133480224000000000), []byte{0x0f, 1, 1, 0})
+		f.leaf("Event", func() {
+			f.leaf("System", func() {
+				f.leaf("EventID", func() { f.text("33205") })
+				f.leaf("Channel", func() { f.text("Application") })
+			})
+			f.leaf("EventData", func() {
+				f.open("Data", true)
+				f.attr("Name")
+				f.text("action_id")
+				f.put([]byte{2})
+				f.text("LGIF")
+				f.put([]byte{4})
+			})
+		})
+		f.put([]byte{0})
+		size := len(f.b) - start + 4
+		f.put(u32(size))
+		copy(f.b[start+4:], u32(size))
+	}))
+	if len(recs) != 1 || errs != nil {
+		t.Fatalf("%d records, %v", len(recs), errs)
+	}
+	if got, want := fmt.Sprint(recs[0].System, recs[0].Data), "map[Channel:Application EventID:33205] map[action_id:LGIF]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }
 

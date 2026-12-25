@@ -1,0 +1,1115 @@
+title: Windows Login Failed
+id: 6ffe5b77-e9d7-5ced-8b38-c41083911110
+name: win_login_failed
+status: experimental
+description: A wrong password or unknown account.
+level: low
+tags:
+  - attack.credential_access
+  - attack.t1110
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4625, 4771, 4776]
+  success:
+    EventID: 4776
+    Status: '0x0'
+  expired:
+    EventID: 4771
+    Status: ['0x17', '0x12']
+  condition: selection and not success and not expired
+---
+title: Ticket Requested For An Unknown Account
+id: bdac063d-7a71-5e9a-a72c-49f696452d40
+name: win_kerberos_unknown
+status: experimental
+description: The domain was asked about an account that does not exist.
+level: low
+tags:
+  - attack.credential_access
+  - attack.t1110.003
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4768
+    Status: '0x6'
+  condition: selection
+---
+title: Blocked Account Tried To Sign In
+id: 90929d92-a129-50bf-a46b-36d6dd64cfa0
+name: win_blocked_account
+status: experimental
+description: The account is disabled, expired or not allowed here, but someone has its password or tries it.
+level: medium
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4625
+  status:
+    Status: ['0xc000006e', '0xc0000072', '0xc0000193', '0xc000015b', '0xc000006f', '0xc0000070', '0xc0000413', '0xc000018c']
+  sub:
+    SubStatus: ['0xc000006e', '0xc0000072', '0xc0000193', '0xc000015b', '0xc000006f', '0xc0000070', '0xc0000413']
+  condition: selection and (status or sub)
+---
+title: Program Checks Windows Passwords By Itself
+id: 50cf6e7c-b183-5e16-a608-bbb795e4585a
+name: win_password_prompt_program
+status: experimental
+description: An ordinary program, not Windows, tested a password on this machine.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1056.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4624, 4625]
+    LogonType: [2, 9]
+    ProcessName|contains: '\'
+  windows:
+    ProcessName|contains: ['\Windows\System32\', '\Windows\SysWOW64\', '\Windows\ImmersiveControlPanel\', '\Program Files\OpenSSH']
+  condition: selection and not windows
+---
+title: Outdated Login Protocol Used
+id: ccb1d1d6-5492-5c29-842c-837a4196f8ec
+name: win_ntlm1
+status: experimental
+description: A login used the first version of NTLM, whose answers can be cracked within hours.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1557.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LmPackageName: 'NTLM V1'
+  usual:
+    TargetUserName: 'ANONYMOUS LOGON'
+    TargetDomainName: 'NT AUTHORITY'
+  condition: selection and not usual
+---
+title: Possible Forged Kerberos Ticket
+id: b84973e3-7d20-5b2a-a162-a6415d90731b
+name: win_golden_ticket
+status: experimental
+description: Windows writes the domain of a ticket in capitals. Tools that forge tickets often do not.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1558.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4769
+    Status: '0x0'
+    TargetDomainName|re: '^[a-z0-9-]+(\.[a-z0-9-]+)+$'
+  condition: selection
+---
+title: Unknown Program Took Debug Rights
+id: fb40f996-bdf6-53de-9318-4a5455fce027
+name: win_debug_privilege
+status: experimental
+description: With this right a program can read the memory of all others, passwords included.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1134
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4703
+    EnabledPrivilegeList|contains: ['SeDebugPrivilege', 'SeTcbPrivilege', 'SeLoadDriverPrivilege', 'SeCreateTokenPrivilege']
+  home:
+    ProcessName|startswith: ['C:\Windows\', 'C:\Program Files']
+  condition: selection and not home
+---
+title: Watched Group Signed In
+id: 5c1fc111-4fcf-59e7-b534-f41e6c767160
+name: win_special_group_login
+status: experimental
+description: An administrator asked Windows to report every login of this group.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1078.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4964
+  condition: selection
+---
+title: List Of Administrators Read
+id: 72b36fde-7cee-5e8e-ae9a-52c096b6acbc
+name: win_member_listing
+status: experimental
+description: A tool or another machine asked who the administrators of this machine are.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1069.001
+logsource:
+  product: windows
+  service: security
+detection:
+  tool:
+    EventID: [4798, 4799]
+    CallerProcessName|endswith: ['\net.exe', '\net1.exe', '\powershell.exe', '\pwsh.exe', '\cmd.exe', '\wmic.exe', '\rundll32.exe']
+  remote:
+    EventID: 4799
+    CallerProcessId: '0x0'
+    TargetSid: ['S-1-5-32-544', 'S-1-5-32-555', 'S-1-5-32-580']
+  outside:
+    EventID: [4798, 4799]
+    CallerProcessName|contains: '\'
+  home:
+    CallerProcessName|startswith: ['C:\Windows\', 'C:\Program Files', 'C:\ProgramData\Microsoft\', 'C:\$WINDOWS.~BT\']
+  machine:
+    SubjectUserName|endswith: '$'
+  condition: (tool or remote or (outside and not home)) and not machine
+---
+title: New Windows Account
+id: 6e1d2a27-d352-5271-8d07-8cb570080fcf
+name: win_account_created
+status: experimental
+description: An account was created. Check that somebody asked for it.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1136
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4720
+  condition: selection
+---
+title: Member Added To A Powerful Group
+id: 9a36bf7d-c657-5450-a798-2025e7d47399
+name: win_privileged_group
+status: experimental
+description: The new member can control the machine or the whole domain.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4728, 4732, 4756, 4751, 4761]
+  sid:
+    TargetSid|endswith: ['-512', '-516', '-517', '-518', '-519', '-520', '-521', '-526', '-527', 'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551', 'S-1-5-32-555', 'S-1-5-32-557', 'S-1-5-32-562', 'S-1-5-32-578', 'S-1-5-32-580']
+  name:
+    TargetUserName: ['DnsAdmins', 'DHCP Administrators', 'Exchange Windows Permissions', 'Exchange Trusted Subsystem', 'Organization Management', 'WinRMRemoteWMIUsers__', 'ADSyncAdmins']
+  condition: selection and (sid or name)
+---
+title: Account Protection Weakened
+id: b3ad1ab2-c3fc-5274-ac67-6a3efe4babfc
+name: win_weak_account_flag
+status: experimental
+description: The account may now have no password, keep it forever, store it readably, or act for other users.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4720, 4738, 4741, 4742]
+    UserAccountControl|contains: ['%%2082', '%%2089', '%%2091', '%%2093', '%%2095', '%%2096', '%%2098', '%%2062']
+  new_computer:
+    EventID: 4741
+  condition: selection and not new_computer
+---
+title: Password Of The Built-In Administrator Reset
+id: 3abc00bd-f2dd-5d5b-b607-fc8065f486e3
+name: win_admin_password_reset
+status: experimental
+description: Somebody set a new password for the most powerful account.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4724
+    TargetSid|endswith: ['-500', '-502']
+  condition: selection
+---
+title: Password Reset By Someone Else
+id: 4c9fe8e5-b1fd-5449-a8fc-a8f505b26bbe
+name: win_password_reset
+status: experimental
+description: Everyday work of a help desk, but also a way to take over an account.
+level: low
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4724
+  condition: selection
+---
+title: Computer Account Changed Without Sign-In
+id: 84058311-97dc-5b09-a780-5ad0b38eafe9
+name: win_anonymous_change
+status: experimental
+description: An anonymous connection changed a computer password. The Zerologon attack does this to domain controllers.
+level: critical
+tags:
+  - attack.lateral_movement
+  - attack.t1210
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4742
+    SubjectUserName: 'ANONYMOUS LOGON'
+    PasswordLastSet|contains: '/'
+  condition: selection
+---
+title: Sign-In Or System Rights Changed
+id: 0d673db1-589b-5a72-9087-f37a46d8233c
+name: win_logon_right
+status: experimental
+description: An account gained or lost a right that decides how it may sign in or act as the system.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  logon:
+    EventID: [4717, 4718]
+  rights:
+    EventID: [4704, 4705]
+    PrivilegeList|contains: ['SeDebug', 'SeTcb', 'SeBackup', 'SeRestore', 'SeTakeOwnership', 'SeLoadDriver', 'SeImpersonate', 'SeEnableDelegation', 'SeSecurity', 'SeCreateToken', 'SeAssignPrimaryToken']
+  condition: 1 of them
+---
+title: Security Policy Changed
+id: 60145473-2010-56e3-99fc-71580bfde89b
+name: win_policy_changed
+status: experimental
+description: Password, ticket, trust or special group settings are different now.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1484
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4713, 4706, 4707, 4716, 4865, 4866, 4867, 4908, 4912, 4794, 4765, 4766]
+  condition: selection
+---
+title: Saved Passwords Exported
+id: 5133e547-3eda-5411-b6a5-6c3db6e2f05d
+name: win_credential_backup
+status: experimental
+description: The passwords saved in Windows were written to a file.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1555.004
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [5376, 5377]
+  condition: selection
+---
+title: Machine Started With Protection Off
+id: 6fd86648-157e-50c5-a631-acef0713acae
+name: win_boot_debug
+status: experimental
+description: Kernel debugging or test signing is on, so unsigned drivers can load.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1553.006
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4826
+  debug:
+    KernelDebug: '%%1842'
+  test:
+    TestSigning: '%%1842'
+  integrity:
+    DisableIntegrityChecks: '%%1842'
+  condition: selection and (debug or test or integrity)
+---
+title: Unknown Program Uses File Transactions
+id: 94be6e7e-066c-5e46-95e7-21361e7047e9
+name: win_transaction_program
+status: experimental
+description: Attack tools use this rare feature to run a file that never appears on disk.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1055.013
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4985
+  home:
+    ProcessName|startswith: ['C:\Windows\', 'C:\Program Files', 'C:\ProgramData\Microsoft\']
+  condition: selection and not home
+---
+title: Scheduled Task Runs A Shell Or A Writable File
+id: 41e54b56-bdb7-51f2-b8df-ffb741a364c7
+name: win_task_created_risky
+status: experimental
+description: The task starts a command prompt, a script or a file that any user can replace.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1053.005
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4698, 4702]
+    TaskContent|contains: ['cmd.exe', 'cmd /', 'powershell', 'pwsh', 'mshta', 'wscript', 'cscript', 'rundll32', 'regsvr32', '\Users\Public\', '\AppData\', '\Temp\', '%temp%', '\ProgramData\', '%COMSPEC%', 'certutil', 'bitsadmin']
+  known:
+    TaskName|startswith: ['\Microsoft\', '\OneDrive', '\GoogleUpdate', '\MicrosoftEdgeUpdate', '\Mozilla\']
+  condition: selection and not known
+---
+title: Service Account Created A Task
+id: 1889999a-dbbc-5825-8da7-d8fd40c634b5
+name: win_task_by_service
+status: experimental
+description: Limited service accounts do this to regain rights they were denied.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1134
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4698
+    SubjectUserSid: ['S-1-5-19', 'S-1-5-20']
+  condition: selection
+---
+title: Scheduled Task Created
+id: f6f8b55f-4c85-5312-995c-4533fd8a4110
+name: win_task_created
+status: experimental
+description: Programs do this too, for example to update themselves.
+level: low
+tags:
+  - attack.persistence
+  - attack.t1053.005
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4698
+  condition: selection
+---
+title: Scheduled Task Deleted
+id: 43b0c4e1-6dcd-52c4-bd29-a6931392b977
+name: win_task_deleted
+status: experimental
+description: Only interesting right after the task was created.
+level: informational
+tags:
+  - attack.persistence
+  - attack.t1053.005
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4699
+  condition: selection
+---
+title: Windows Firewall Switched
+id: 7e0704ca-35aa-597a-b72a-9c26ce8ffdb1
+name: win_firewall_changed
+status: experimental
+description: The firewall of this machine was turned on or off.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1562.004
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4950
+    SettingType|contains: 'Enable Windows'
+  condition: selection
+---
+title: Firewall Changed By A Script
+id: c069f6df-c692-57f2-ab6e-6fb564d98295
+name: win_firewall_setting
+status: experimental
+description: A command, script or remote tool changed the firewall, not its settings window.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1562.004
+logsource:
+  product: windows
+  service: firewall-as
+detection:
+  rule:
+    EventID: [2003, 2004, 2005, 2006, 2033, 2071, 2073, 2097]
+    ModifyingApplication|endswith: ['\WmiPrvSE.exe', '\powershell.exe', '\pwsh.exe', '\netsh.exe', '\cmd.exe', '\python.exe']
+  condition: rule
+---
+title: Network Share Created Or Opened Up
+id: 5c81d95f-b19f-56e9-b3be-b8a766336ac5
+name: win_share_changed
+status: experimental
+description: A folder was shared, or everybody may now write to it.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002
+logsource:
+  product: windows
+  service: security
+detection:
+  new:
+    EventID: 5142
+  opened:
+    EventID: 5143
+    NewSD|re: '\(A;[^;]*;(FA|GA|GW|0x1301bf|0x1f01ff);;;(WD|AN|BU|AU)\)'
+  standard:
+    ShareName|endswith: ['\SYSVOL', '\NETLOGON', '\ADMIN$', '\IPC$', '\C$']
+  condition: (new or opened) and not standard
+---
+title: Program Copied To An Administrative Share
+id: c844653f-a84c-5633-834e-261af69fb823
+name: win_program_to_admin_share
+status: experimental
+description: A program or script was written from the network into a system folder.
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1570
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5145
+    ShareName|endswith: ['\ADMIN$', '\C$', '\D$', '\SYSVOL']
+    RelativeTargetName|endswith: ['.exe', '.dll', '.bat', '.cmd', '.ps1', '.vbs', '.js', '.sys', '.msi', '.hta', '.scr', '.aspx']
+    AccessList|contains: ['%%4417', '%%4418']
+  condition: selection
+---
+title: Services Or Tasks Managed From The Network
+id: 75d9a00e-86fe-5857-b18d-6e8e528ee6b8
+name: win_remote_service_pipe
+status: experimental
+description: Another machine opened the interface that creates services, tasks or registry entries here.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1569.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5145
+    ShareName|endswith: '\IPC$'
+    RelativeTargetName: ['svcctl', 'atsvc', 'winreg', 'ItSvc']
+    AccessList|contains: '%%4417'
+  condition: selection
+---
+title: Sensitive File Opened Over The Network
+id: 06740526-8730-575d-a527-e4300867d15a
+name: win_sensitive_file_share
+status: experimental
+description: Files with passwords or system settings were read through an administrative share.
+level: high
+tags:
+  - attack.collection
+  - attack.t1039
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5145
+    ShareName|endswith: '$'
+    RelativeTargetName|contains: ['ntds.dit', '\config\SAM', '\config\SYSTEM', '\config\SECURITY', '\drivers\etc', 'unattend.xml', 'sysprep.inf', 'Groups.xml', 'web.config', '\Login Data', 'logins.json', 'key4.db', '\.ssh\', '\Microsoft\Credentials', '\Microsoft\Protect', '\Microsoft\Vault', 'ConsoleHost_history.txt', '.kdbx', 'lsass']
+  condition: selection
+---
+title: File On An Administrative Share Opened
+id: 7483125e-4901-568c-8153-ab8eb0934340
+name: win_admin_share_file
+status: experimental
+description: Single files are normal for administrators.
+level: informational
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5145
+    ShareName|endswith: ['\C$', '\D$', '\ADMIN$']
+  condition: selection
+---
+title: Account Interface Opened Over The Network
+id: 0a82fc84-e888-5b2a-8721-8809ab00e0fd
+name: win_account_pipe
+status: experimental
+description: Windows itself uses these interfaces as well.
+level: informational
+tags:
+  - attack.discovery
+  - attack.t1087
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5145
+    ShareName|endswith: '\IPC$'
+    RelativeTargetName: ['samr', 'lsarpc', 'srvsvc', 'wkssvc', 'winreg', 'svcctl', 'atsvc', 'netlogon', 'spoolss', 'eventlog', 'epmapper', 'browser', 'netdfs', 'efsrpc', 'lsass']
+  machine:
+    SubjectUserName|endswith: '$'
+  condition: selection and not machine
+---
+title: Remote Management Settings Read
+id: 5b760781-a8fe-524a-9b6c-a7cd0b632501
+name: win_winrm_listener
+status: experimental
+description: Someone listed how this machine can be managed from the network.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.006
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4656, 4657, 4658, 4662]
+    ObjectServer|startswith: 'WS-Management'
+  condition: selection
+---
+title: Member Added To A Group
+id: ede5f1ab-fe48-5ea0-b6d8-acec54aa58c8
+name: win_group_member_added
+status: experimental
+description: Everyday work of administrators.
+level: informational
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4728, 4732, 4756, 4751, 4761]
+  condition: selection
+---
+title: Account Added Itself To A Group
+id: 64ed4315-b588-5d4c-b473-b81a2e106965
+name: win_group_self_added
+status: experimental
+description: Somebody gave more rights to their own account.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4728, 4732, 4756, 4751, 4761]
+    MemberSid|fieldref: SubjectUserSid
+  condition: selection
+---
+title: Guest Or Built-In Account Switched On
+id: ebff0195-868f-503c-a0b2-242eb562532a
+name: win_guest_enabled
+status: experimental
+description: These accounts are off for good reason, everybody knows their names.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1078.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4722
+    TargetSid|endswith: ['-500', '-501', '-503', '-504']
+  condition: selection
+---
+title: Account Renamed To Look Important
+id: f1f0775a-eed1-57b2-9d71-540c9768aa00
+name: win_account_renamed
+status: experimental
+description: An ordinary account now carries the name of an administrator or service.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1036.010
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4781
+  name:
+    NewTargetUserName|contains: ['admin', 'adm-', 'svc', 'service', 'backup', 'krbtgt', 'root']
+  condition: selection and name
+---
+title: Computer Account Lost Its Dollar Sign
+id: d5c11cf5-5c0a-5a56-a394-022d3fdb6c6b
+name: win_computer_name_spoof
+status: experimental
+description: A computer renamed like this can pass as a domain controller (CVE-2021-42278).
+level: critical
+tags:
+  - attack.privilege_escalation
+  - attack.t1068
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4781
+    OldTargetUserName|endswith: '$'
+  still:
+    NewTargetUserName|endswith: '$'
+  condition: selection and not still
+---
+title: Ordinary User Added A Computer To The Domain
+id: dafdbf49-6dc9-5208-92ce-45c360fbbd99
+name: win_user_adds_computer
+status: experimental
+description: Every user may do this by default. Several attacks start with such a computer account.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1136.002
+logsource:
+  product: windows
+  service: security
+detection:
+  created:
+    EventID: 4741
+    PrivilegeList|contains: 'SeMachineAccountPrivilege'
+  used:
+    EventID: 4673
+    PrivilegeList|contains: 'SeMachineAccountPrivilege'
+  condition: 1 of them
+---
+title: Clock Changed By Hand
+id: 53093f4d-7592-5efb-9d84-302c0d401148
+name: win_time_changed
+status: experimental
+description: A wrong clock mixes up the logs and makes expired tickets valid again.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1070.006
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4616
+  known:
+    ProcessName|endswith: ['\svchost.exe', '\vmtoolsd.exe', '\VBoxService.exe', '\oobe\setup.exe', '\windeploy.exe', '\msoobe.exe', '\VGAuthService.exe', '\prl_tools.exe', '\qemu-ga.exe']
+  system:
+    ProcessName: ['-', '']
+  condition: selection and not known and not system
+---
+title: Domain Password Policy Changed By A Person
+id: c2d41316-9aa2-5695-9c08-518571197bfe
+name: win_domain_policy
+status: experimental
+description: Usually the domain controller applies this itself.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1484.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4739
+  machine:
+    SubjectUserName|endswith: '$'
+  condition: selection and not machine
+---
+title: Built-In Administrator Signed In Under Another Name
+id: b4667cd1-01c2-535d-af08-3c69057aa149
+name: win_admin_sid_other_name
+status: experimental
+description: Either the account was renamed or the ticket is forged.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1558.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    TargetUserSid|endswith: '-500'
+    AuthenticationPackageName: 'Kerberos'
+  usual:
+    TargetUserName|startswith: ['admin', 'yönetici']
+  condition: selection and not usual
+---
+title: Password Of Another Account Changed With The Old One
+id: acad65c3-de66-59e4-8896-4dcf7062d108
+name: win_password_changed_other
+status: experimental
+description: A user proved the old password of somebody else and set a new one.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4723
+  self:
+    TargetSid|fieldref: SubjectUserSid
+  condition: selection and not self
+---
+title: Hard Link Created
+id: 480916c3-9389-56e1-9de3-2b8e20a2a634
+name: win_link_created
+status: experimental
+description: The same file now has two names.
+level: low
+tags:
+  - attack.persistence
+  - attack.t1547.009
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4664
+  system:
+    SubjectUserName|endswith: '$'
+  condition: selection and not system
+---
+title: Administrative Share Opened
+id: 63441502-c9a7-5359-8d47-271a0efac3e6
+name: win_admin_share_opened
+status: experimental
+description: A person connected to the hidden share of the system disk.
+level: low
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5140
+    ShareName|endswith: ['\ADMIN$', '\C$', '\D$']
+  machine:
+    SubjectUserName|endswith: '$'
+  condition: selection and not machine
+---
+title: Login Over The Network
+id: a3bfc0bb-71d6-5ace-bcbd-cfa2ea7a547b
+name: win_network_login
+status: experimental
+description: Normal on every server.
+level: informational
+tags:
+  - attack.lateral_movement
+  - attack.t1021
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LogonType: [3, 10]
+  machine:
+    TargetUserName|endswith: '$'
+  anonymous:
+    TargetUserName: 'ANONYMOUS LOGON'
+  condition: selection and not machine and not anonymous
+---
+title: Service Ticket Issued
+id: 1472125b-c2db-54e2-b67b-445c8353f052
+name: win_service_ticket
+status: experimental
+description: Normal for every access to a server.
+level: informational
+tags:
+  - attack.credential_access
+  - attack.t1558.003
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4769
+    Status: '0x0'
+  machine:
+    TargetUserName|contains: '$'
+  condition: selection and not machine
+---
+title: Passwords Copied From The Domain (DCSync)
+id: 7331846c-e80d-5970-802c-897b30440794
+name: win_dcsync
+status: experimental
+description: A person used the right that domain controllers use to copy all password hashes.
+level: critical
+tags:
+  - attack.credential_access
+  - attack.t1003.006
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4662
+    Properties|contains: ['1131f6aa-9c07-11d1-f79f-00c04fc2dcd2', '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2', '89e95b76-444d-4c62-991a-0facbeda640c']
+  machine:
+    SubjectUserName|endswith: '$'
+  sync:
+    SubjectUserName|startswith: 'MSOL_'
+  condition: selection and not machine and not sync
+---
+title: Service Ticket With Weak Encryption
+id: ba20ae2e-8d8f-5676-bcfe-3119f78f6e23
+name: win_kerberoast
+status: experimental
+description: Tools ask for such tickets to crack the password of a service account offline.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1558.003
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4769
+    Status: '0x0'
+    TicketEncryptionType: ['0x17', '0x18', '0x1', '0x3']
+  machine:
+    ServiceName|endswith: '$'
+  krbtgt:
+    ServiceName|startswith: 'krbtgt'
+  condition: selection and not machine and not krbtgt
+---
+title: Ticket Issued Without A Password
+id: c1ab371f-6d97-5b6b-9b44-c1d7f8c56f9c
+name: win_asrep
+status: experimental
+description: This account does not need to prove its password first. Its answer can be cracked offline.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1558.004
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4768
+    Status: '0x0'
+    PreAuthType: ['0', 0]
+  machine:
+    TargetUserName|endswith: '$'
+  condition: selection and not machine
+---
+title: Session Opened With The Credentials Of Somebody Else
+id: 46d4bbd9-87bb-5620-84da-0d2348e79e2a
+name: win_new_credentials
+status: experimental
+description: The program keeps its user here but appears as another one on the network. Stolen password hashes are used like this.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1550.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LogonType: 9
+  condition: selection
+---
+title: Saved Web Passwords Read
+id: ade2dd4c-7213-5b54-8888-3199af416212
+name: win_vault_read
+status: experimental
+description: A program listed or read passwords stored in the Windows vault.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1555.004
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [5381, 5382]
+  condition: selection
+---
+title: Script Waits For Connections
+id: 31fdbc26-a5e2-5a5b-a2e5-99848e21f6f1
+name: win_script_listens
+status: experimental
+description: A script host opened a port. Such programs normally only connect to others.
+level: high
+tags:
+  - attack.command_and_control
+  - attack.t1571
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [5154, 5158, 5031]
+    Application|endswith: ['\powershell.exe', '\pwsh.exe', '\wscript.exe', '\cscript.exe', '\mshta.exe', '\rundll32.exe', '\regsvr32.exe', '\cmd.exe', '\python.exe', '\msbuild.exe', '\installutil.exe']
+  listen:
+    EventID: 5154
+  condition: selection and listen
+---
+title: Password Database Opened In The Registry
+id: c22bec62-f354-5552-bbd9-4514f48e306f
+name: win_secret_store_opened
+status: experimental
+description: A program other than Windows itself opened the keys that hold password hashes.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1003.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4656, 4663]
+    ObjectName|contains: ['\REGISTRY\MACHINE\SAM\SAM\Domains\Account\Users', '\REGISTRY\MACHINE\SECURITY\Policy\Secrets', '\REGISTRY\MACHINE\SECURITY\Cache', '\Control\Lsa\JD', '\Control\Lsa\Skew1', '\Control\Lsa\GBG', '\Control\Lsa\Data']
+  known:
+    ProcessName|endswith: ['\lsass.exe', '\services.exe', '\svchost.exe', '\TiWorker.exe', '\poqexec.exe', '\MsMpEng.exe', '\SearchIndexer.exe', '\wininit.exe', '\CompatTelRunner.exe']
+  condition: selection and not known
+---
+title: Scheduled Task Created From Another Machine
+id: 59c22795-fee2-5502-9b75-36f4af5b2aee
+name: win_remote_task
+status: experimental
+description: The request to create the task came over the network.
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1053.005
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4698, 4702]
+    RpcCallClientLocality: ['0', 0]
+  condition: selection
+---
+title: Unknown Program Used System Rights
+id: ae14fb38-3255-59d8-b876-63486e98541f
+name: win_privilege_used
+status: experimental
+description: A program outside the usual folders used a right that lets it act as the system or read other programs.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1134
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4673, 4674]
+    PrivilegeList|contains: ['SeTcbPrivilege', 'SeDebugPrivilege', 'SeLoadDriverPrivilege', 'SeCreateTokenPrivilege', 'SeAssignPrimaryTokenPrivilege']
+    ProcessName|contains: '\'
+  home:
+    ProcessName|startswith: ['C:\Windows\', 'C:\Program Files', 'C:\ProgramData\Microsoft\']
+  installed:
+    ProcessName|contains: ['\AppData\Local\Programs\', '\AppData\Local\Microsoft\', '\AppData\Local\Google\']
+  condition: selection and not home and not installed
+---
+title: Login With Other Credentials
+id: d20fc0e1-5ed6-5e2a-9a4e-ae48a338a6bb
+name: win_explicit_login
+status: experimental
+description: A program used the name and password of another account. Common for administrators.
+level: informational
+tags:
+  - attack.defense_evasion
+  - attack.t1078
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4648
+  condition: selection

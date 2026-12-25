@@ -41,3 +41,52 @@ func TestWindows(t *testing.T) {
 		}
 	}
 }
+
+// The same behaviour is written down by different parts of Windows. Rules see one set of names.
+func TestWindowsSharedNames(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		channel, provider string
+		id                int
+		data              map[string]any
+		category          string
+		want              map[string]any
+	}{
+		{"Security", "", 4657, map[string]any{"ObjectName": `\REGISTRY\MACHINE\SYSTEM\ControlSet001\Control\Lsa`, "ObjectValueName": "RunAsPPL", "NewValue": "0", "ProcessName": `C:\x.exe`},
+			"registry_set", map[string]any{"TargetObject": `HKLM\System\CurrentControlSet\Control\Lsa\RunAsPPL`, "Details": "0", "Image": `C:\x.exe`, "EventType": "SetValue"}},
+		{"Security", "", 4657, map[string]any{"ObjectName": `\REGISTRY\USER\S-1-5-21\Run`, "OperationType": "%%1906"},
+			"registry_delete", map[string]any{"TargetObject": `HKU\S-1-5-21\Run`, "EventType": "DeleteValue"}},
+		{"Security", "", 4663, map[string]any{"ObjectType": "Process", "ObjectName": `\Device\HarddiskVolume4\Windows\System32\lsass.exe`, "ProcessName": `C:\t.exe`, "AccessMask": "0x10"},
+			"process_access", map[string]any{"TargetImage": `C:\Windows\System32\lsass.exe`, "SourceImage": `C:\t.exe`, "GrantedAccess": "0x10"}},
+		{"Security", "", 4663, map[string]any{"ObjectType": "File", "ObjectName": `C:\a.txt`, "ProcessName": `C:\t.exe`, "AccessMask": "0x2"},
+			"file_event", map[string]any{"TargetFilename": `C:\a.txt`, "Image": `C:\t.exe`}},
+		{"Security", "", 4663, map[string]any{"ObjectType": "File", "ObjectName": `C:\a.txt`, "AccessMask": "0x1"}, "", map[string]any{"TargetFilename": nil}},
+		{"Security", "", 5156, map[string]any{"Application": `\device\harddiskvolume2\windows\explorer.exe`, "Direction": "%%14592", "SourceAddress": "10.0.0.1", "SourcePort": "445", "DestAddress": "10.0.0.2", "DestPort": "50000"},
+			"network_connection", map[string]any{"Initiated": "false", "SourceIp": "10.0.0.2", "DestinationIp": "10.0.0.1", "DestinationPort": "445", "Image": `C:\windows\explorer.exe`}},
+		{"Security", "", 5156, map[string]any{"Application": "System", "Direction": "%%14593", "SourceAddress": "10.0.0.1", "DestAddress": "10.0.0.2", "DestPort": "389"},
+			"network_connection", map[string]any{"Initiated": "true", "SourceIp": "10.0.0.1", "DestinationIp": "10.0.0.2", "DestinationPort": "389", "Image": "System"}},
+		{"Windows PowerShell", "PowerShell", 800, map[string]any{"Data": []any{"whoami", "Host=x"}}, "ps_pipeline", map[string]any{"ScriptBlockText": "whoami\nHost=x", "Payload": "whoami\nHost=x"}},
+		{"Application", "MSSQL$A", 33205, map[string]any{"Data": []any{"action_id:LGIF\nserver_principal_name:sa\nother:1\nstatement:Login failed [CLIENT: 10.1.1.1]\n"}},
+			"", map[string]any{"action_id": "LGIF", "user": "sa", "src_ip": "10.1.1.1", "other": nil}},
+		{"OpenSSH/Operational", "OpenSSH", 4, map[string]any{"process": "sshd", "payload": "Failed password for ali from 10.1.1.1 port 5 ssh2"}, "", map[string]any{"user": "ali", "src_ip": "10.1.1.1"}},
+		{"Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational", "", 131, map[string]any{"ClientIP": "[fe80::1]:5000"}, "", map[string]any{"src_ip": "fe80::1"}},
+		{"Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "", 1149, map[string]any{"Param1": "ali", "Param3": "10.1.1.1"}, "", map[string]any{"user": "ali", "src_ip": "10.1.1.1"}},
+	} {
+		ev, err := WindowsRecord(time.Now(), map[string]any{"Channel": c.channel, "Provider_Name": c.provider, "EventID": int64(c.id)}, c.data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Source.Category != c.category {
+			t.Errorf("%d: category %q, want %q", c.id, ev.Source.Category, c.category)
+		}
+		for k, v := range c.want {
+			if ev.Fields[k] != v {
+				t.Errorf("%d: %s is %v, want %v", c.id, k, ev.Fields[k], v)
+			}
+		}
+	}
+	ev, err := WindowsRecord(time.Now(), map[string]any{"Provider_Name": "Microsoft-Windows-RPC", "EventID": int64(5)}, map[string]any{})
+	if err != nil || ev.Source.Service != "microsoft-windows-rpc" {
+		t.Errorf("trace without a channel: %+v, %v", ev, err)
+	}
+}

@@ -326,3 +326,13 @@ func TestTacticNames(t *testing.T) {
 		t.Errorf("%v", r.Tags)
 	}
 }
+
+func TestYAMLAlias(t *testing.T) {
+	e, err := LoadFS(fstest.MapFS{"r.yml": {Data: []byte("title: A\nid: a\ndetection:\n  one:\n    x: &list [p, q]\n  two:\n    y: *list\n  condition: two\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Match(&event.Event{Fields: map[string]any{"y": "q"}}); len(got) != 1 {
+		t.Errorf("%d matches, want 1", len(got))
+	}
+}

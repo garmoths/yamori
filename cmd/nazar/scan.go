@@ -47,11 +47,14 @@ func scan(args []string) error {
 	if err != nil {
 		return err
 	}
+	named := false
+	f.Visit(func(x *flag.Flag) { named = named || x.Name == "format" })
 	var files []string
 	for _, root := range f.Args() {
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			// Below a directory only event logs are picked up, since other files could be anything.
-			if err == nil && d.Type().IsRegular() && (p == root || isEVTX(p)) {
+			// Naming the format says that text files are logs as well.
+			if err == nil && d.Type().IsRegular() && (p == root || isEVTX(p) || named && isText(p)) {
 				files = append(files, p)
 			}
 			return err
@@ -100,6 +103,10 @@ func scan(args []string) error {
 		fmt.Fprintf(os.Stderr, "%d damaged or unreadable records were skipped\n", damaged)
 	}
 	return nil
+}
+
+func isText(p string) bool {
+	return slices.Contains([]string{".json", ".jsonl", ".ndjson", ".log", ".txt"}, strings.ToLower(filepath.Ext(p)))
 }
 
 func isEVTX(p string) bool { return strings.EqualFold(filepath.Ext(p), ".evtx") }

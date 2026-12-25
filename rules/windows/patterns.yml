@@ -1,0 +1,439 @@
+title: Windows Password Guessing
+id: 158cc371-69be-5f11-b3b7-d73f6639f840
+name: win_bruteforce
+status: experimental
+description: One address failed to sign in many times.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - win_login_failed
+  group-by:
+    - src_ip
+  timespan: 10m
+  condition:
+    gte: 10
+---
+title: Many Wrong Passwords For One Account
+id: 9d17e923-9b67-58ba-ba04-65b2c06aee8f
+name: win_bruteforce_local
+status: experimental
+description: Somebody or a program tries passwords for this account.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - win_login_failed
+  group-by:
+    - host
+    - user
+  timespan: 5m
+  condition:
+    gte: 8
+---
+title: One Address Tried Many Windows Accounts
+id: e043ec43-bfe3-538e-9d75-b644c8a7d156
+name: win_spraying
+status: experimental
+description: Trying a few passwords on many accounts avoids lockouts.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.003
+correlation:
+  type: value_count
+  rules:
+    - win_login_failed
+    - win_kerberos_unknown
+    - win_openssh_failed
+  group-by:
+    - src_ip
+  timespan: 10m
+  condition:
+    field: user
+    gte: 5
+---
+title: Password Guessing Against SSH On Windows
+id: e42911fc-8427-58f9-a8c9-003da48d20e2
+name: win_ssh_guessing
+status: experimental
+description: The SSH server of this machine refused many logins in a short time.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - win_openssh_failed
+    - win_openssh_failed_security
+  group-by:
+    - host
+  timespan: 10m
+  condition:
+    gte: 5
+---
+title: Password Guessing Against SQL Server
+id: de8b1cff-e8e6-51f7-a1f0-5008460af446
+name: win_sql_guessing
+status: experimental
+description: The database server refused many logins in a short time.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - win_sql_failed
+  group-by:
+    - host
+  timespan: 10m
+  condition:
+    gte: 5
+---
+title: Scheduled Task Created And Deleted At Once
+id: f7a533ec-f3ea-5d87-ad83-96febe703c50
+name: win_short_task
+status: experimental
+description: Remote tools run one command as a task and remove the traces.
+level: high
+tags:
+  - attack.execution
+  - attack.t1053.005
+correlation:
+  type: temporal_ordered
+  rules:
+    - win_task_created
+    - win_task_deleted
+  group-by:
+    - host
+    - TaskName
+  timespan: 5m
+---
+title: Someone Is Looking Around On This Machine
+id: 1ee98105-f68c-501c-a83d-d489a48ba87b
+name: win_discovery_burst
+status: experimental
+description: Several commands that show accounts, network and system followed each other quickly.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1082
+correlation:
+  type: value_count
+  rules:
+    - win_discovery_command
+  group-by:
+    - host
+  timespan: 5m
+  condition:
+    field: Image
+    gte: 3
+---
+title: Management Interfaces Scanned From The Network
+id: 640a98e2-ec9a-5d50-a282-27456e6fb280
+name: win_pipe_sweep
+status: experimental
+description: Another machine tried one interface after the other.
+level: high
+tags:
+  - attack.discovery
+  - attack.t1135
+correlation:
+  type: value_count
+  rules:
+    - win_pipe_from_network
+  group-by:
+    - host
+  timespan: 2m
+  condition:
+    field: PipeName
+    gte: 6
+---
+title: Accounts And Shares Listed Over The Network
+id: 6682b633-776f-53ce-86b6-27ee3419daaa
+name: win_share_sweep
+status: experimental
+description: One user opened several of the interfaces that tools such as BloodHound collect from.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1087.002
+correlation:
+  type: value_count
+  rules:
+    - win_account_pipe
+  group-by:
+    - src_ip
+    - user
+  timespan: 5m
+  condition:
+    field: RelativeTargetName
+    gte: 3
+---
+title: One User Keeps Opening Management Interfaces
+id: d6773219-e13c-525e-b451-d6a0f6d73dc8
+name: win_share_flood
+status: experimental
+description: The speed points to a tool, not to a person.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1087.002
+correlation:
+  type: event_count
+  rules:
+    - win_account_pipe
+  group-by:
+    - src_ip
+    - user
+  timespan: 5m
+  condition:
+    gte: 20
+---
+title: Many Files Read Through An Administrative Share
+id: 8bc2d2e1-dd62-5b37-8b29-859cf410dc72
+name: win_admin_share_browse
+status: experimental
+description: Someone browses or copies the disk of this machine from elsewhere.
+level: medium
+tags:
+  - attack.collection
+  - attack.t1039
+correlation:
+  type: value_count
+  rules:
+    - win_admin_share_file
+  group-by:
+    - src_ip
+    - user
+  timespan: 10m
+  condition:
+    field: RelativeTargetName
+    gte: 15
+---
+title: Large Part Of The Directory Read
+id: 527b2b4f-7bde-5e49-bfca-3624b7f78f7e
+name: win_directory_sweep
+status: experimental
+description: One account read many directory objects in a few minutes, as mapping tools do.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1069.002
+correlation:
+  type: event_count
+  rules:
+    - win_ad_mass_read
+  group-by:
+    - user
+  timespan: 5m
+  condition:
+    gte: 50
+---
+title: Password Set Through The Account Interface
+id: 082650b2-a65a-570a-99bf-7a4f6932ebb0
+name: win_reset_after_pipe
+status: experimental
+description: A tool connected over the network and set the password of an account right after.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1098
+correlation:
+  type: temporal_ordered
+  rules:
+    - win_account_pipe
+    - win_password_reset
+  group-by:
+    - host
+    - user
+  timespan: 1m
+---
+title: Many Remote Desktop Connections
+id: de15ddde-2fc8-5f8e-95e4-c0b511d47e9b
+name: win_rdp_flood
+status: experimental
+description: A person needs one or two. Password guessing and scans need many.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1110
+correlation:
+  type: event_count
+  rules:
+    - win_rdp_connection
+    - win_rdp_probe
+  group-by:
+    - host
+  timespan: 10m
+  condition:
+    gte: 15
+---
+title: Domain Controller Login Tried Over And Over
+id: 24e366ad-426f-594f-8faa-a7d176684a61
+name: win_zerologon_trace
+status: experimental
+description: The Zerologon attack repeats this login until an empty key is accepted.
+level: critical
+tags:
+  - attack.lateral_movement
+  - attack.t1210
+correlation:
+  type: event_count
+  rules:
+    - win_rpc_netlogon
+  group-by:
+    - host
+  timespan: 1m
+  condition:
+    gte: 30
+---
+title: Many Group Changes At Once
+id: 8725e316-4eee-5a91-9288-5b7b8691ff44
+name: win_group_flood
+status: experimental
+description: One account changed the members of many groups within minutes.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1098
+correlation:
+  type: event_count
+  rules:
+    - win_group_member_added
+  group-by:
+    - user
+  timespan: 5m
+  condition:
+    gte: 8
+---
+title: One Account Uses Remote Desktop On Many Machines
+id: 19f877f7-8481-52fd-a484-4213a0ccef89
+name: win_rdp_spread
+status: experimental
+description: Intruders move from machine to machine like this.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+correlation:
+  type: value_count
+  rules:
+    - win_rdp_login_network
+  group-by:
+    - user
+  timespan: 1h
+  condition:
+    field: host
+    gte: 5
+---
+title: One Account Signed In To Many Machines
+id: ac772533-c2bf-5339-950c-2c8dcf4d173e
+name: win_login_spread
+status: experimental
+description: The same account from the same address reached many machines within minutes.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021
+correlation:
+  type: value_count
+  rules:
+    - win_network_login
+  group-by:
+    - src_ip
+    - user
+  timespan: 10m
+  condition:
+    field: host
+    gte: 8
+---
+title: Tickets For Many Servers Requested
+id: 9f469734-06b4-5c60-b084-5cb4db417fd4
+name: win_ticket_sweep
+status: experimental
+description: One account asked for access to many servers within minutes, as mapping and cracking tools do.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1018
+correlation:
+  type: value_count
+  rules:
+    - win_service_ticket
+  group-by:
+    - user
+  timespan: 5m
+  condition:
+    field: ServiceName
+    gte: 10
+---
+title: One Account Requested Certificates In Several Names
+id: 45a649df-e363-5e73-b9b3-2d667e244854
+name: win_certificate_names
+status: experimental
+description: People ask for a certificate in their own name.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1649
+correlation:
+  type: value_count
+  rules:
+    - win_certificate_request
+  group-by:
+    - Requester
+  timespan: 30m
+  condition:
+    field: Subject
+    gte: 2
+---
+title: One Address Tries Remote Desktop On Many Machines
+id: 440909ed-afe4-5cd8-8ef5-38fa4d695065
+name: win_rdp_sweep
+status: experimental
+description: The address knocks on one machine after the other, as scans and worms do.
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+correlation:
+  type: value_count
+  rules:
+    - win_rdp_connection
+    - win_rdp_login_network
+  group-by:
+    - src_ip
+  timespan: 10m
+  condition:
+    field: host
+    gte: 5
+---
+title: One User Tries The Passwords Of Many Accounts
+id: d7fee0c1-4215-5251-8aa0-e345c99edec6
+name: win_explicit_spray
+status: experimental
+description: A program on this machine signs in as one account after the other.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.003
+correlation:
+  type: value_count
+  rules:
+    - win_explicit_login
+  group-by:
+    - host
+    - SubjectUserName
+  timespan: 10m
+  condition:
+    field: TargetUserName
+    gte: 8

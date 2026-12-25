@@ -142,6 +142,7 @@ func compile(raw *rawRule) (*Rule, error) {
 }
 
 func compileSelection(n *yaml.Node) (node, error) {
+	n = target(n)
 	switch n.Kind {
 	case yaml.MappingNode:
 		var and andNode
@@ -304,8 +305,9 @@ func lowerSource(l event.LogSource) event.LogSource {
 	return event.LogSource{Product: strings.ToLower(l.Product), Service: strings.ToLower(l.Service), Category: strings.ToLower(l.Category)}
 }
 
-// broader names the category that also covers a more specific one.
-var broader = map[string]string{"registry_add": "registry_event", "registry_set": "registry_event", "registry_delete": "registry_event", "registry_rename": "registry_event"}
+// broader names the categories whose rules also apply to a more specific one.
+var broader = map[string][]string{"registry_add": {"registry_event"}, "registry_set": {"registry_event"}, "registry_delete": {"registry_event"}, "registry_rename": {"registry_event"},
+	"ps_pipeline": {"ps_script", "ps_module"}}
 
 // Match returns every rule that fires. A rule that leaves part of its log source empty
 // applies to any value there, so at most eight index buckets are consulted.
@@ -313,7 +315,7 @@ func (e *Engine) Match(ev *event.Event) []*Rule {
 	src := lowerSource(ev.Source)
 	c := &ctx{ev: ev, lower: map[string]string{}}
 	out := e.match(c, src, nil, false)
-	if b := broader[src.Category]; b != "" {
+	for _, b := range broader[src.Category] {
 		src.Category = b
 		out = e.match(c, src, out, true)
 	}

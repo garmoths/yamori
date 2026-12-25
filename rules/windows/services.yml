@@ -1,0 +1,397 @@
+title: Service Runs A Shell Or A Writable File
+id: f4ba74b4-22ed-513e-b8dc-2a6f7deb7ab9
+name: win_service_shell
+status: experimental
+description: The new service starts a command, or a program from a folder where any user can place files.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1543.003
+logsource:
+  product: windows
+detection:
+  system:
+    EventID: 7045
+    ImagePath|contains: &paths ['cmd.exe', 'cmd /', '%COMSPEC%', 'powershell', 'pwsh', 'mshta', 'rundll32', 'regsvr32', 'calc.exe', 'wscript', 'cscript', '\Users\', '\Temp\', '\ProgramData\', '\\127.0.0.1\', '\ADMIN$', '\PerfLogs\']
+  security:
+    EventID: 4697
+    ServiceFileName|contains: *paths
+  bare:
+    EventID: 7045
+    ImagePath|re: '^[^\\/ %]+(\.exe)?$'
+  root:
+    EventID: 7045
+    ImagePath|re: '(?i)^"?(%SystemRoot%|C:\\Windows)\\[^\\ "]+\.exe'
+  known:
+    ImagePath|contains: ['\ProgramData\Microsoft\Windows Defender\', 'servicing\TrustedInstaller.exe', '\Microsoft.NET\', 'C:\Windows\Sysmon']
+  condition: (system or security or bare or root) and not known
+---
+title: Security Service Crashed Or Set To Manual
+id: 1976361d-6ec8-5aae-a46a-e5f8d6910c93
+name: win_security_service_stopped
+status: experimental
+description: A service that protects or records this machine stopped unexpectedly or will no longer start by itself.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  service: system
+detection:
+  crash:
+    EventID: [7031, 7034, 7023, 7024]
+    param1|contains: &names ['Defender', 'Windows Event Log', 'Windows Firewall', 'Sysmon', 'Security Center', 'Netlogon']
+  mode:
+    EventID: 7040
+    param1|contains: *names
+    param3: ['disabled', 'demand start']
+  condition: 1 of them
+---
+title: Remote Program Start Refused
+id: 22c04c40-3425-5682-a3af-1e5d183f257f
+name: win_dcom_denied
+status: experimental
+description: Another machine tried to start a program here through DCOM and was refused.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.003
+logsource:
+  product: windows
+  service: system
+detection:
+  selection:
+    EventID: [10016, 10015, 10027, 10028]
+    param2: 'Remote'
+  condition: selection
+---
+title: Windows Was Told To Copy The Password Store
+id: 8660e1aa-3026-56f0-ab68-72b4e00015fb
+name: win_lsass_exit_monitor
+status: experimental
+description: A diagnostic feature was pointed at LSASS, which writes all passwords in memory to a file.
+level: critical
+tags:
+  - attack.credential_access
+  - attack.t1003.001
+logsource:
+  product: windows
+  service: application
+detection:
+  selection:
+    EventID: [3000, 3001]
+    param1|endswith: '\lsass.exe'
+  condition: selection
+---
+title: SQL Server Login Failed
+id: 44805e38-5746-5c63-93fe-0b4770576f2e
+name: win_sql_failed
+status: experimental
+description: A login to the database server was refused.
+level: low
+tags:
+  - attack.credential_access
+  - attack.t1110
+logsource:
+  product: windows
+  service: application
+detection:
+  selection:
+    Provider_Name|startswith: 'MSSQL'
+  number:
+    EventID: 18456
+  audit:
+    EventID: 33205
+    action_id: 'LGIF'
+  condition: selection and (number or audit)
+---
+title: Database Server Can Run System Commands
+id: 42dfca68-03ba-5d51-b629-17dd9625b1ee
+name: win_sql_powerful_command
+status: experimental
+description: A feature was used or switched on that lets a database run programs on its server.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1505.001
+logsource:
+  product: windows
+  service: application
+detection:
+  selection:
+    Provider_Name|startswith: 'MSSQL'
+    EventID: [15281, 15457, 17750, 33205]
+    Data|contains: ['xp_cmdshell', 'Ole Automation', 'clr enabled', 'sp_OACreate', 'xp_regwrite', 'xp_dirtree', 'external scripts']
+  condition: selection
+---
+title: Database Accounts Or Auditing Changed
+id: efa89e25-c279-5d33-b793-d5cbc061175c
+name: win_sql_admin_change
+status: experimental
+description: A login was created or changed, a role was given, or the audit was touched.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1136
+logsource:
+  product: windows
+  service: application
+detection:
+  selection:
+    Provider_Name|startswith: 'MSSQL'
+    EventID: 33205
+  statement:
+    statement|contains: ['CREATE LOGIN', 'ALTER LOGIN', 'CREATE USER', 'ALTER SERVER ROLE', 'ALTER ROLE', 'sp_addsrvrolemember', 'sp_addrolemember', 'AUDIT', 'GRANT ', 'BACKUP DATABASE', 'DROP LOGIN', 'IMPERSONATE']
+  condition: selection and statement
+---
+title: Login To A Disabled Database Account
+id: 07afc480-a23b-573b-8a7f-0e3f95782fe7
+name: win_sql_blocked_login
+status: experimental
+description: Somebody tried the administrator account of the database server, which is a frequent target.
+level: medium
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: windows
+  service: application
+detection:
+  selection:
+    Provider_Name|startswith: 'MSSQL'
+    EventID: [18456, 33205]
+    Data|contains: ["user 'sa'", 'sa']
+  failed:
+    Data|contains: ['Login failed', 'account is disabled', 'Only Integrated', 'Windows authentication', 'Reason:']
+  sa:
+    user: 'sa'
+  condition: selection and failed and sa
+---
+title: Database Server Started In Recovery Mode
+id: 5e3105c4-7ea7-59da-acac-ad311890d8b8
+name: win_sql_single_user
+status: experimental
+description: In this mode every local administrator becomes administrator of the database.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1505.001
+logsource:
+  product: windows
+  service: application
+detection:
+  selection:
+    Provider_Name|startswith: 'MSSQL'
+    EventID: 17115
+    Data|re: '(?i)\s-m\b'
+  condition: selection
+---
+title: Windows Tool Runs With A Changed Behaviour
+id: 9993f65d-7ba7-5471-b517-99f69739e6b6
+name: win_shim_on_system_program
+status: experimental
+description: A compatibility fix was applied to a tool that is reachable from the login screen or runs with high rights.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1546.011
+logsource:
+  product: windows
+  service: application-experience
+detection:
+  selection:
+    EventID: [500, 505]
+    ExePath|contains: '\Windows\'
+    ExePath|endswith: ['\osk.exe', '\utilman.exe', '\sethc.exe', '\narrator.exe', '\magnify.exe', '\displayswitch.exe', '\atbroker.exe', '\sdbinst.exe', '\cliconfg.exe', '\svchost.exe', '\explorer.exe', '\services.exe']
+  condition: selection
+---
+title: Control Panel File Opened From A User Folder
+id: 19f39374-3bb9-578a-b95f-ef86fa561ad1
+name: win_control_panel_file
+status: experimental
+description: Such files are programs. Mail attachments use the ending because few people know it.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1218.002
+logsource:
+  product: windows
+  service: application-experience
+detection:
+  selection:
+    ExePath|contains: ['\Users\', '\Temp\', '\ProgramData\']
+    ExePath|endswith: '.cpl'
+  condition: selection
+---
+title: Program Hooked Into All Network Traffic
+id: 166385a5-69a2-54ba-ad7d-af2fbc5085b8
+name: win_network_layer
+status: experimental
+description: A layer was added through which the connections of every program pass.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1546
+logsource:
+  product: windows
+  service: microsoft-windows-winsock-ws2help/operational
+detection:
+  selection:
+    EventID: 1
+    LSPName|contains: ' '
+  condition: selection
+---
+title: Antivirus Told To Ignore Something
+id: 26839f9e-931b-59ca-b0ac-9b52a4ba5387
+name: win_defender_exclusion
+status: experimental
+description: A file, folder or program is no longer checked, or was removed from that list again.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  service: windefend
+detection:
+  selection:
+    EventID: 5007
+  new:
+    New Value|contains: '\Exclusions\'
+  old:
+    Old Value|contains: '\Exclusions\'
+  condition: selection and (new or old)
+---
+title: Protection Feature Of Windows Removed
+id: 1ccd4e34-88f8-55f2-918a-440c6ce34f54
+name: win_protection_feature_removed
+status: experimental
+description: A Windows feature that isolates passwords or checks files was switched off.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  service: setup
+detection:
+  selection:
+    EventID: [7, 8, 9, 10]
+  feature:
+    UpdateName|contains: ['Windows-Defender', 'Microsoft-Hyper-V-Hypervisor', 'HostGuardian', 'IsolatedUserMode', 'Isolated-UserMode', 'DeviceGuard', 'Windows-Defender-ApplicationGuard', 'BitLocker']
+  removed:
+    EventID: [8, 10]
+  condition: selection and feature and removed
+---
+title: Service With A Random Name
+id: 75dd0dc1-3388-5c17-9f1b-6136083a9405
+name: win_random_service
+status: experimental
+description: Nobody names a service like this. Attack tools do, to avoid clashes.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1569.002
+logsource:
+  product: windows
+  service: system
+detection:
+  installed:
+    EventID: 7045
+    ServiceName|re|all: ['^[A-Za-z]{4,40}$', '[bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ]{5}', '[a-z][A-Z]|[A-Z]{3}[a-z]']
+  timeout:
+    EventID: [7009, 7000]
+    param2|re|all: ['^[A-Za-z]{4,40}$', '[bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ]{5}', '[a-z][A-Z]|[A-Z]{3}[a-z]']
+  condition: 1 of them
+---
+title: Driver Of A Security Tool Removed
+id: 09032011-f478-5f2e-84f5-7a5c67db8ce4
+name: win_security_driver_unloaded
+status: experimental
+description: The part that watches files for a security program was taken out of the running system.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  service: system
+detection:
+  selection:
+    EventID: 1
+    Provider_Name: 'Microsoft-Windows-FilterManager'
+    DeviceName: ['SysmonDrv', 'WdFilter', 'MsSecFlt', 'SgrmAgent', 'bindflt', 'CrowdStrike', 'csagent', 'SentinelMonitor', 'edrsensor']
+  condition: selection
+---
+title: Web Application Broke On Manipulated Data
+id: a13a0e57-81af-5ae4-9b16-3ccfe4d3bee6
+name: win_web_deserialization
+status: experimental
+description: The error comes from unpacking an object that a visitor sent. This is how servers are often taken over.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  product: windows
+  service: application
+detection:
+  selection:
+    EventID: [1309, 1310, 1315, 1316, 1325, 1026]
+    Data|contains: ['Deserializ', 'BinaryFormatter', 'ObjectStateFormatter', 'LosFormatter', 'SoapFormatter', 'ViewState', 'SerializationException', 'InvalidCastException']
+  condition: selection
+---
+title: Disk Encryption Started
+id: 107fc444-dbda-591a-aafd-d02dd34a01d6
+name: win_disk_encryption
+status: experimental
+description: Fine when you did it. Extortionists also lock disks with this built-in tool.
+level: medium
+tags:
+  - attack.impact
+  - attack.t1486
+logsource:
+  product: windows
+  service: bitlocker
+detection:
+  selection:
+    EventID: [768, 24667]
+  condition: selection
+---
+title: Proxy Server Set
+id: 98375a0d-a4e6-56b7-ac85-39dbce77529f
+name: win_proxy_changed
+status: experimental
+description: Web traffic of this user now passes through another machine.
+level: medium
+tags:
+  - attack.command_and_control
+  - attack.t1090
+logsource:
+  product: windows
+  service: microsoft-windows-wininet-config/proxyconfigchanged
+detection:
+  selection:
+    EventID: 5600
+  proxy:
+    pwszProxy|contains: ':'
+  script:
+    pwszAutoConfigUrl|contains: '://'
+  condition: selection and (proxy or script)
+---
+title: Program Code Hidden In The Event Log
+id: 6d2797c3-0fff-54d9-abef-70b666c2ecc7
+name: win_code_in_event_log
+status: experimental
+description: The text of an event is machine code. An attacker can store it there and load it later without a file.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1027.011
+logsource:
+  product: windows
+detection:
+  selection:
+    Data|re: '(?i)(^|[^0-9A-F])(FCE8|FC4883E4|4D5A9000)[0-9A-F]{200}'
+  condition: selection

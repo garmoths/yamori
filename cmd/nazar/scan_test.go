@@ -57,6 +57,13 @@ func TestScan(t *testing.T) {
 	if got.File != log || got.RuleID != "extra-1" || got.Host != "PC1" || got.Level != "medium" || got.Count != 2 {
 		t.Errorf("%+v", got)
 	}
+	// A directory yields text files only when their format is named.
+	if out, err := output(t, "scan", "-extra-rules", extra, "-format", "windows", dir); err != nil || !strings.Contains(out, "events.json") {
+		t.Errorf("directory with a format: %q, %v", out, err)
+	}
+	if out, err := output(t, "scan", "-extra-rules", extra, dir); err != nil || out != "" {
+		t.Errorf("directory without a format: %q, %v", out, err)
+	}
 	if out, err := output(t, "scan", "-extra-rules", extra, "-format", "windows", "-level", "high", log); err != nil || out != "" {
 		t.Errorf("a medium finding was shown at level high: %q %v", out, err)
 	}

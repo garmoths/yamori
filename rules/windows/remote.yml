@@ -1,0 +1,201 @@
+title: Remote Desktop Attack On An Internal Channel
+id: 9d28fb8a-0704-548b-bf82-eb0e567a50cc
+name: win_bluekeep
+status: experimental
+description: No normal client uses this channel. The BlueKeep exploit and its scanners do.
+level: critical
+tags:
+  - attack.lateral_movement
+  - attack.t1210
+logsource:
+  product: windows
+  service: microsoft-windows-remotedesktopservices-rdpcorets/operational
+detection:
+  selection:
+    EventID: 148
+    ChannelName|contains: 'MS_T120'
+  condition: selection
+---
+title: Remote Desktop Connection Opened
+id: 9bb89b23-34af-5910-9484-b50cc43f2a40
+name: win_rdp_connection
+status: experimental
+description: One connection is normal.
+level: informational
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+logsource:
+  product: windows
+  service: microsoft-windows-remotedesktopservices-rdpcorets/operational
+detection:
+  selection:
+    EventID: [131, 140]
+  condition: selection
+---
+title: Remote Desktop Login
+id: ea45ec60-5dc8-5a74-9691-0cb7f3e0f046
+name: win_rdp_login_network
+status: experimental
+description: Somebody passed the first login step of remote desktop.
+level: low
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+logsource:
+  product: windows
+  service: terminalservices-remoteconnectionmanager
+detection:
+  selection:
+    EventID: 1149
+  condition: selection
+---
+title: Remote Desktop Listener Contacted
+id: 0064b8dd-dc4c-5af6-9951-f42b797a4780
+name: win_rdp_probe
+status: experimental
+description: One contact is normal.
+level: informational
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+logsource:
+  product: windows
+  service: terminalservices-remoteconnectionmanager
+detection:
+  selection:
+    EventID: 261
+  condition: selection
+---
+title: Remote PowerShell Session Opened Here
+id: c41e6884-14ea-5139-ab36-6f88ea31fef4
+name: win_remote_powershell
+status: experimental
+description: Another machine started a command session on this one.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.006
+logsource:
+  product: windows
+  service: winrm
+detection:
+  shell:
+    EventID: 91
+  login:
+    EventID: 169
+    authenticationMechanism: ['NTLM', 'Basic', 'Digest', 'CredSSP']
+  condition: 1 of them
+---
+title: Download Hidden In The Update Service
+id: 4f3f15bb-c201-5b05-bdd8-59cb923834b7
+name: win_bits_tool
+status: experimental
+description: A script or tool used the transfer service of Windows, whose traffic rarely draws attention.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1197
+logsource:
+  product: windows
+  service: bits-client
+detection:
+  tool:
+    EventID: 3
+    processPath|endswith: ['\bitsadmin.exe', '\powershell.exe', '\pwsh.exe', '\desktopimgdownldr.exe', '\certutil.exe', '\cmd.exe', '\rundll32.exe', '\mshta.exe', '\wscript.exe', '\cscript.exe']
+  unknown:
+    EventID: 3
+    processPath|contains: ['\Temp\', '\Users\Public\', '\Downloads\', '\Desktop\', '\PerfLogs\']
+  local:
+    EventID: [59, 60, 61]
+    url|startswith: ['C:\', 'file:', '\\\\']
+  content:
+    EventID: [59, 60, 61]
+    url|endswith: ['.exe', '.dll', '.ps1', '.bat', '.vbs', '.hta', '.7z', '.zip', '.rar', '.iso', '.jpg', '.png', '.txt', '.bin', '.dat']
+  address:
+    EventID: [59, 60, 61]
+    url|re: '^https?://\d{1,3}(\.\d{1,3}){3}'
+  large:
+    EventID: [59, 60, 61]
+    bytesTotal|gte: 1000000000
+    bytesTotal|lt: 1000000000000
+  known:
+    url|contains: ['.microsoft.com/', '.windowsupdate.com/', '.google.com/', '.gvt1.com/', '.googleapis.com/', '.mozilla.net/', '.mozilla.org/', '.msn.com/', '.live.com/', '.office.net/', '.adobe.com/', '.msedge.net/', '.bing.com/', '.azureedge.net/', '.akamaized.net/', '.googleusercontent.com/', '.live.net/', '.onedrive.com/']
+  condition: (tool or unknown or local or content or address or large) and not known
+---
+title: SSH Login On Windows Failed
+id: e7e20135-1153-5f12-86bf-b1923b50cbbf
+name: win_openssh_failed
+status: experimental
+description: A password for the SSH server of this Windows machine was wrong.
+level: low
+tags:
+  - attack.credential_access
+  - attack.t1110
+logsource:
+  product: windows
+  service: openssh
+detection:
+  selection:
+    payload|contains: ['Failed password', 'Invalid user', 'Too many authentication failures', 'Failed publickey', 'Failed none']
+  condition: selection
+---
+title: SSH Login Refused By Windows
+id: 94ddb794-dc72-5735-b527-97288c80ef03
+name: win_openssh_failed_security
+status: experimental
+description: The SSH server asked Windows about a password that was wrong.
+level: low
+tags:
+  - attack.credential_access
+  - attack.t1110
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4625
+    ProcessName|endswith: '\sshd.exe'
+  condition: selection
+---
+title: Machine Asked To Sign In Elsewhere
+id: f6cadb8b-de73-5b96-ae79-bdaf775d8ae3
+name: win_rpc_coercion
+status: experimental
+description: The file encryption or printer interface can be used to make a server send its login to an attacker.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1187
+logsource:
+  product: windows
+  service: microsoft-windows-rpc
+detection:
+  efs:
+    InterfaceUuid: ['{C681D488-D850-11D0-8C52-00C04FD90F7E}', '{DF1941C5-FE89-4E79-BF10-463657ACF44D}']
+    ProcNum: [0, 4, 5, 6, 7, 12, 13, 15, 16]
+  dfs:
+    InterfaceUuid: '{4FC742E0-4A10-11CF-8273-00AA004AE673}'
+    ProcNum: [12, 13]
+  printer:
+    InterfaceUuid: '{12345678-1234-ABCD-EF00-0123456789AB}'
+    ProcNum: [62, 65]
+  condition: 1 of them
+---
+title: Machine Login Tried
+id: f85a4623-11b1-5ff2-afd8-e934600ba195
+name: win_rpc_netlogon
+status: experimental
+description: Every domain member does this now and then.
+level: low
+tags:
+  - attack.lateral_movement
+  - attack.t1210
+logsource:
+  product: windows
+  service: microsoft-windows-rpc
+detection:
+  selection:
+    InterfaceUuid: '{12345678-1234-ABCD-EF00-01234567CFFB}'
+    ProcNum: [4, 15, 26]
+  condition: selection

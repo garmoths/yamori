@@ -162,8 +162,10 @@ type hit struct {
 }
 
 type window struct {
-	hits       []hit   // sorted by time, never longer than the rule threshold
-	chain      [][]hit // temporal_ordered: best partial sequence ending at each step
+	newest     time.Time // latest event seen
+	late       *window   // for events from before the time this window covers
+	hits       []hit     // sorted by time, never longer than the rule threshold
+	chain      [][]hit   // temporal_ordered: best partial sequence ending at each step
 	quietUntil time.Time
 }
 
@@ -211,6 +213,7 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 		w = &window{chain: make([][]hit, len(c.RuleIDs))}
 		t.groups.put(key, w)
 	}
+	w = w.lane(ev.Time, c.Timespan)
 	// After firing, stay quiet for one timespan so an ongoing attack is one alert, not thousands.
 	if ev.Time.Before(w.quietUntil) {
 		return Alert{}, false
@@ -254,6 +257,25 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 	w.hits, w.chain = nil, make([][]hit, len(c.RuleIDs))
 	w.quietUntil = ev.Time.Add(c.Timespan)
 	return a, true
+}
+
+// lane picks the window for an event of the given time. Events that are too old for the
+// current window get one of their own. Otherwise a single event with a date in the future
+// would hide everything that a machine reports afterwards.
+func (w *window) lane(at time.Time, span time.Duration) *window {
+	if w.newest.IsZero() || !at.Before(w.newest.Add(-span)) {
+		if at.After(w.newest) {
+			w.newest = at
+		}
+		return w
+	}
+	if w.late == nil || at.Before(w.late.newest.Add(-span)) {
+		w.late = &window{newest: at, chain: make([][]hit, len(w.chain))}
+	}
+	if at.After(w.late.newest) {
+		w.late.newest = at
+	}
+	return w.late
 }
 
 // add inserts h in time order, then keeps only the newest entries inside the timespan.

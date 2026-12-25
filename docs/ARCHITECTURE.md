@@ -14,6 +14,12 @@
 
 **Community rules may fail, own rules may not.** An invalid file in `-rules` stops the start, because it would leave a gap that nobody notices. Files in `-extra-rules` are written by others and change without our doing, so a bad one is logged and left out.
 
+**Late events get their own window.** A window follows the newest event. An event that is too old for it opens a second one, so a machine that delivers its logs late, or one with a clock that runs ahead, cannot make the engine blind to the rest.
+
+**One set of names for Windows.** The same act appears in different places: a registry change as Sysmon 13 or Security 4657, a script as PowerShell 4104 or 800. The parser gives them the field names of Sysmon, so that one rule covers all of them.
+
+**Rules describe behaviour.** No Windows rule depends on a host, account or path that only one recording has. A few name well-known attack tools, since those names do appear in real attacks. Each rule comes with an example in `rules/testdata` that it must recognise.
+
 **Own `.evtx` reader.** The format is binary XML with templates that refer to each other by offset. Nesting and the number of elements per record are limited, so a crafted file cannot loop or fill memory. A damaged record is counted and skipped, and the rest of the file is still read.
 
 **Bounded state.** Each correlation tracks at most 50,000 groups and evicts the least recently used. A window never stores more entries than the rule's threshold. Someone who rotates source addresses can push out old groups but cannot exhaust memory.
@@ -78,7 +84,7 @@
 - Syslog lines without a time zone are read in the server's time zone.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing. The mapping of Windows event logs to rule categories is built in.
 - 77 of 278 public attack recordings raise no alert, even with the community rules. They were read without errors, but why no rule covers each of them was not examined one by one.
-- Community rules were measured on attack recordings, not on ordinary Windows machines, so their false alarm rate there is unknown.
+- Windows rules were measured on lab recordings and on one ordinary test machine. Their false alarm rate on servers and domain controllers is unknown.
 - Event descriptions are not in `.evtx` files, so Nazar shows the fields instead of the sentence that Windows displays.
 - Records of one auditd event are joined only when the `SYSCALL` record arrives first, as auditd writes it, and within the last 8,192 calls.
 - `nazar ship -journal` was tested with an imitated `journalctl`. The systemd units and the container image have not been run.

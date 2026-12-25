@@ -2,6 +2,8 @@ package simulate_test
 
 import (
 	"math/rand/v2"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,11 +31,17 @@ func event1(t testing.TB, l simulate.Line, now time.Time) *event.Event {
 	return ev
 }
 
-// Every bundled rule that can alert must fire on the simulated intrusion. The rules about
-// Nazar itself and about threat lists need the server: see the api package.
+// Every bundled rule that can alert must fire on the simulated intrusion, unless it has an
+// example of its own, which the test in the rules package checks. The rules about Nazar itself
+// and about threat lists need the server: see the api package.
 func TestAttackCoversEveryRule(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
+	raw, err := os.ReadFile("../../rules/testdata/windows.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	example := func(id string) bool { return strings.Contains(string(raw), `{"rule": "`+id+`"`) }
 	for seed := range uint64(20) {
 		d := detector(t)
 		fired := map[string]bool{}
@@ -44,12 +52,12 @@ func TestAttackCoversEveryRule(t *testing.T) {
 		}
 		e := d.Engine()
 		for _, r := range e.Rules {
-			if r.LogSource.Product != "nazar" && r.Name != "threat_indicator" && !e.Silent(r.ID) && !fired[r.Title] {
+			if r.LogSource.Product != "nazar" && r.Name != "threat_indicator" && !e.Silent(r.ID) && !fired[r.Title] && !example(r.ID) {
 				t.Errorf("seed %d: rule %q did not fire", seed, r.Title)
 			}
 		}
 		for _, c := range e.Correlations {
-			if c.Source != "nazar/self.yml" && !fired[c.Title] {
+			if c.Source != "nazar/self.yml" && !fired[c.Title] && !example(c.ID) {
 				t.Errorf("seed %d: correlation %q did not fire", seed, c.Title)
 			}
 		}

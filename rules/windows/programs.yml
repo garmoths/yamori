@@ -1,0 +1,827 @@
+title: Shell Started By A Program That Never Needs One
+id: c1df42f9-6b7d-5dbf-9146-14aff327eccf
+name: win_shell_odd_parent
+status: experimental
+description: System services and browsers do not open a command prompt. This follows an exploit or a privilege bypass.
+level: high
+tags:
+  - attack.execution
+  - attack.t1059
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith: ['\spoolsv.exe', '\lsass.exe', '\iexplore.exe', '\msedge.exe', '\chrome.exe', '\firefox.exe', '\taskmgr.exe', '\changepk.exe', '\wuauclt.exe', '\fodhelper.exe', '\computerdefaults.exe', '\eventvwr.exe', '\sdclt.exe', '\slui.exe', '\searchindexer.exe', '\dllhost.exe', '\w3wp.exe', '\sqlservr.exe', '\umworkerprocess.exe']
+    Image|endswith: ['\cmd.exe', '\powershell.exe', '\pwsh.exe', '\wscript.exe', '\cscript.exe', '\mshta.exe', '\rundll32.exe', '\regsvr32.exe']
+  browser_extension:
+    CommandLine|contains: ['chrome-extension://', '--native-messaging']
+  dll_surrogate:
+    ParentImage|endswith: '\dllhost.exe'
+    Image|endswith: '\rundll32.exe'
+  condition: selection and not 1 of browser_* and not dll_surrogate
+---
+title: Shell Started By A Windows Service Host
+id: 2c90bcb1-f3bc-57da-91ec-90df67635d55
+name: win_shell_from_service_host
+status: experimental
+description: A service host opened a command prompt although it is not the task scheduler.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1543.003
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith: '\svchost.exe'
+    Image|endswith: ['\cmd.exe', '\powershell.exe', '\pwsh.exe']
+    ParentCommandLine|contains: '-k '
+  scheduler:
+    ParentCommandLine|contains: ['-s Schedule', '-k netsvcs']
+  condition: selection and not scheduler
+---
+title: Print Spooler Started An Unusual Program
+id: b19d6021-9090-5375-a091-ade3c3f3e144
+name: win_spooler_child
+status: experimental
+description: The print spooler only starts a few helper programs. Anything else points to an exploited print driver.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1068
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith: '\spoolsv.exe'
+  helper:
+    Image|endswith: ['\splwow64.exe', '\PrintIsolationHost.exe', '\WerFault.exe', '\conhost.exe', '\spoolsv.exe', '\regsvr32.exe', '\acrodist.exe']
+  condition: selection and not helper
+---
+title: Program Started From A Network Share
+id: b1ff2c02-cee6-5caf-b854-6e312881295e
+name: win_unc_program
+status: experimental
+description: A program ran directly from another machine or from the drive of a remote desktop client.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  unc:
+    Image|startswith: '\\\\'
+  local:
+    Image|startswith: ['\\\\?\\', '\\\\.\\']
+  condition: unc and not local
+---
+title: Anonymous Program Started From A Folder Anyone Can Write To
+id: 2eb18f95-87ab-5cae-8593-f309276214cd
+name: win_unknown_program_writable
+status: experimental
+description: The program carries no maker or version, as most home-made tools do, and lies in a download or temporary folder.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1204.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  folder:
+    Image|contains: ['\Users\Public\', '\AppData\Local\Temp\', '\Downloads\', '\Desktop\', '\Windows\Temp\', '\PerfLogs\', '\Temp\', '\$Recycle.Bin\']
+  programdata:
+    Image|re: '(?i)^C:\\ProgramData\\[^\\]+$'
+  nameless:
+    Company: ['?', '-']
+    Description: ['?', '-']
+  installer:
+    Image|contains: ['setup', 'install', '.tmp\', '\is-', '\nsi', '\7zS']
+  update:
+    Image|endswith: '.tmp'
+  condition: (folder or programdata) and nameless and not installer and not update
+---
+title: Windows Tool Running Under Another Name Or Place
+id: 83a74fb2-8e1c-509d-b891-7898e506896f
+name: win_system_tool_elsewhere
+status: experimental
+description: A copy of a Windows program was started outside its own folder, which hides it from rules that look at names.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1036.003
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    OriginalFileName: ['CALC.EXE', 'NOTEPAD.EXE', 'Cmd.Exe', 'PowerShell.EXE', 'svchost.exe', 'lsass.exe', 'services.exe', 'REGSVR32.EXE', 'RUNDLL32.EXE', 'MSHTA.EXE', 'wscript.exe', 'cscript.exe', 'CertUtil.exe', 'bitsadmin.exe', 'explorer.exe', 'taskhostw.exe', 'conhost.exe', 'schtasks.exe', 'sc.exe', 'net.exe', 'reg.exe', 'mmc.exe']
+  home:
+    Image|startswith: ['C:\Windows\', 'C:\Program Files\', 'C:\Program Files (x86)\', 'C:\$WINDOWS.~BT\', 'C:\Windows.old\']
+  condition: selection and not home
+---
+title: Program Pretends To Be Part Of Windows
+id: 17eaa7bd-2804-5036-93b5-7424325c3882
+name: win_system_name_elsewhere
+status: experimental
+description: A file with the name of a Windows program runs from a folder where Windows never puts it.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1036.005
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith: ['\svchost.exe', '\lsass.exe', '\services.exe', '\csrss.exe', '\smss.exe', '\wininit.exe', '\winlogon.exe', '\spoolsv.exe', '\taskhostw.exe', '\mmc.exe', '\dllhost.exe', '\conhost.exe', '\consent.exe', '\userinit.exe']
+  home:
+    Image|contains: ['\Windows\System32\', '\Windows\SysWOW64\', '\Windows\WinSxS\', '\SoftwareDistribution\', '\$WINDOWS.~BT\', '\Windows\Sysnative\', '\SystemRoot\System32\']
+  relative:
+    Image|re: '^[^\\]+$'
+  condition: selection and not home and not relative
+---
+title: Program Told To Run A Script From The Internet
+id: a68b7dd7-8cbc-5911-b12b-05bfa7b2d001
+name: win_remote_script_argument
+status: experimental
+description: The arguments make a Windows tool fetch and run a script, whatever the tool is now called.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1218.010
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    CommandLine|contains: ['/i:http', '-i:http', '/i:ftp', 'javascript:', 'vbscript:', 'scrobj.dll']
+  condition: selection
+---
+title: Event Log Service Crashed
+id: f2335645-3ae2-5083-95be-ffb9047a6d17
+name: win_event_log_crash
+status: experimental
+description: The service that writes the logs crashed. Attackers cause this on purpose, because nothing is recorded meanwhile.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1562.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith: '\WerFault.exe'
+    ParentCommandLine|contains: ['-s EventLog', '-k LocalServiceNetworkRestricted']
+  condition: selection
+---
+title: Task Or Service Created On Another Machine
+id: 3186fd18-8b6a-5418-98dd-5d6a4ddec6af
+name: win_remote_admin_command
+status: experimental
+description: A command creates a scheduled task or a service on a remote machine.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  task:
+    CommandLine|contains|all: ['schtasks', '/create', '/s ']
+  service:
+    CommandLine|re: '(?i)\bsc(\.exe)?"?\s+\\\\\S+\s+(create|config|start)\b'
+  wmic:
+    CommandLine|contains|all: ['wmic', '/node:', 'create']
+  condition: 1 of them
+---
+title: Service Created On The Command Line
+id: bbb67f25-c0b1-5592-be0d-fba1e5ff6bf0
+name: win_service_command
+status: experimental
+description: A service starts with the machine and runs with high rights.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1543.003
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  create:
+    Image|endswith: '\sc.exe'
+    CommandLine|contains|all: ['create', 'binpath']
+  rights:
+    CommandLine|contains|all: ['\CurrentControlSet\Services\', '\Security', ' add ']
+  condition: 1 of them
+---
+title: Disk Copy Made With Diskshadow
+id: 184f4ab3-90e2-5ded-8c87-9a0eea6c85fa
+name: win_diskshadow
+status: experimental
+description: A script makes a shadow copy, from which locked files such as the password database can be read.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1003.003
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith: '\diskshadow.exe'
+    CommandLine|contains: ['/s', '-s']
+  condition: selection
+---
+title: SQL Server Command Tool Used
+id: e7661b09-b909-561e-a3c2-e113cda5a49a
+name: win_sqlcmd
+status: experimental
+description: Someone opened a direct connection to a database server from the command line.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1059
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith: ['\sqlcmd.exe', '\osql.exe']
+    CommandLine|contains: ['-S ', '/S ', '-Q ', '-E']
+  condition: selection
+---
+title: Discovery Command
+id: 315ab85c-91ba-5ae6-9c6c-2e9f132b69bc
+name: win_discovery_command
+status: experimental
+description: A command that shows accounts, network or system settings.
+level: low
+tags:
+  - attack.discovery
+  - attack.t1082
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    Image|endswith: ['\whoami.exe', '\net.exe', '\netstat.exe', '\ipconfig.exe', '\systeminfo.exe', '\tasklist.exe', '\nltest.exe', '\arp.exe', '\quser.exe', '\query.exe', '\qwinsta.exe', '\hostname.exe', '\route.exe', '\nbtstat.exe', '\dsquery.exe', '\klist.exe', '\cmdkey.exe']
+  condition: selection
+---
+title: PowerShell Without Arguments Opened Another Shell
+id: bc93003d-7566-5aa0-a7ca-f18ef2563514
+name: win_shell_child_shell
+status: experimental
+description: An interactive PowerShell opens a bare command prompt, as remote shells do.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1059.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    ParentImage|endswith: ['\powershell.exe', '\pwsh.exe']
+    ParentCommandLine|re: '(?i)^"?([a-z]:\\[^"]*\\)?(powershell|pwsh)(\.exe)?"?\s*$'
+    Image|endswith: '\cmd.exe'
+    CommandLine|re: '(?i)^"?([a-z]:\\[^"]*\\)?cmd(\.exe)?"?\s*$'
+  condition: selection
+---
+title: Known Attack Tool Started
+id: 42cf2664-2873-5fe8-ad01-4303f92e20b4
+name: win_attack_tool_name
+status: experimental
+description: The name or description of the program is that of a well-known attack tool.
+level: critical
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  name:
+    Image|endswith: ['\mimikatz.exe', '\rubeus.exe', '\sharphound.exe', '\sharprdp.exe', '\spoolfool.exe', '\kekeo.exe', '\psexesvc_.exe', '\juicypotato.exe', '\printspoofer.exe', '\godpotato.exe', '\sweetpotato.exe', '\seatbelt.exe', '\sharpup.exe', '\certify.exe', '\whisker.exe', '\safetykatz.exe', '\nanodump.exe', '\lazagne.exe', '\winpeas.exe', '\winpeasx64.exe', '\chisel.exe', '\ligolo.exe', '\inveigh.exe', '\akagi_64.exe', '\akagi32.exe', '\akagi64.exe', '\accountrestore.exe', '\remcom.exe', '\remcomsvc.exe']
+  metadata:
+    OriginalFileName: ['mimikatz.exe', 'Rubeus.exe', 'SharpHound.exe', 'SharpRDP.exe', 'SpoolFool.exe', 'kekeo.exe', 'Seatbelt.exe', 'SharpUp.exe', 'Certify.exe', 'Whisker.exe', 'Akagi.exe']
+  script:
+    CommandLine|contains: ['winpwnage', 'invoke-mimikatz', 'sekurlsa::', 'lsadump::', 'kerberos::golden', 'invoke-bloodhound', 'impacket', 'crackmapexec']
+  condition: 1 of them
+---
+title: Hidden Code Opened Another Program
+id: 8f3d1898-495c-5e7f-bb38-c4c5e9775986
+name: win_unbacked_access
+status: experimental
+description: The request came from memory that belongs to no file, which is typical for injected code.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1055
+logsource:
+  product: windows
+  category: process_access
+detection:
+  selection:
+    CallTrace|contains: 'UNKNOWN('
+  home:
+    SourceImage|startswith: ['C:\Windows\', 'C:\Program Files\', 'C:\Program Files (x86)\', 'C:\ProgramData\Microsoft\']
+  harmless:
+    GrantedAccess: ['0x1401', '0x100000', '0x1000', '0x101000', '0x400', '0x1400']
+  installed:
+    SourceImage|contains: ['\AppData\Local\Programs\', '\WindowsPowerShell\v1.0\']
+  condition: selection and not home and not harmless and not installed
+---
+title: Program In A Temporary Folder Reads Another Program
+id: c12debe2-8800-5f0f-8867-c97ca998aef4
+name: win_temp_reads_memory
+status: experimental
+description: A program in a temporary or download folder may read and change the memory of an installed program.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1055
+logsource:
+  product: windows
+  category: process_access
+detection:
+  selection:
+    SourceImage|contains: ['\Users\Public\', '\AppData\Local\Temp\', '\Downloads\', '\Desktop\', '\Windows\Temp\', '\PerfLogs\', '\Temp\', '\$Recycle.Bin\']
+    TargetImage|startswith: ['C:\Windows\', 'C:\Program Files\', 'C:\Program Files (x86)\']
+    GrantedAccess: ['0x147a', '0x143a', '0x1438', '0x1f0fff', '0x1f3fff', '0x1f1fff', '0x1fffff', '0x1f2fff']
+  installer:
+    SourceImage|contains: ['\is-', 'setup', 'install', 'update', '.tmp\', 'onedrive']
+  condition: selection and not installer
+---
+title: Script Prepares To Fake A Parent Program
+id: ce4e4e70-944e-5483-944d-78f4056d7e56
+name: win_parent_spoofing
+status: experimental
+description: A script host asked Explorer for the right to create programs in its name.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1134.004
+logsource:
+  product: windows
+  category: process_access
+detection:
+  selection:
+    SourceImage|endswith: ['\powershell.exe', '\pwsh.exe', '\wscript.exe', '\cscript.exe', '\mshta.exe', '\rundll32.exe', '\python.exe']
+    TargetImage|endswith: ['\explorer.exe', '\lsass.exe', '\winlogon.exe', '\services.exe', '\spoolsv.exe']
+    GrantedAccess: ['0x1f3fff', '0x1fffff', '0x1f0fff', '0x80', '0x10c0', '0x14c0']
+  condition: selection
+---
+title: Task Manager Read The Password Store
+id: ee46c727-0164-51aa-84a0-a5bd3605b831
+name: win_taskmgr_lsass
+status: experimental
+description: Task Manager can save the memory of LSASS to a file, passwords included.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1003.001
+logsource:
+  product: windows
+  category: process_access
+detection:
+  selection:
+    SourceImage|endswith: '\taskmgr.exe'
+    TargetImage|endswith: '\lsass.exe'
+    GrantedAccess: ['0x10', '0x1fffff', '0x1410', '0x1f0fff', '0x1f3fff', '0x1438', '0x143a']
+  condition: selection
+---
+title: Unknown Program Runs Code Inside Another One
+id: 0b3d0763-5111-51d3-8059-1446b8dfbc58
+name: win_foreign_thread
+status: experimental
+description: A program outside the usual folders started a thread in another program to hide its code there.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1055.003
+logsource:
+  product: windows
+  category: create_remote_thread
+detection:
+  selection:
+    TargetImage|contains: '\'
+  home:
+    SourceImage|startswith: ['C:\Windows\', 'C:\Program Files\', 'C:\Program Files (x86)\', 'C:\ProgramData\Microsoft\', 'System', '<unknown']
+  condition: selection and not home
+---
+title: Windows Program Loaded Code From A Folder Anyone Can Write To
+id: fb4cc77c-631e-52d8-b522-8052d927f922
+name: win_dll_writable
+status: experimental
+description: A Windows program loaded an unsigned library from a folder where any user can place files.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1574.002
+logsource:
+  product: windows
+  category: image_load
+detection:
+  selection:
+    Image|startswith: ['C:\Windows\System32\', 'C:\Windows\SysWOW64\']
+    ImageLoaded|contains: ['\ProgramData\', '\Users\Public\', '\AppData\Local\Temp\', '\Windows\Temp\', '\Downloads\', '\spool\drivers\', '\Desktop\']
+  signed:
+    SignatureStatus: 'Valid'
+  known:
+    ImageLoaded|contains: ['\ProgramData\Microsoft\', '\ProgramData\Package Cache\']
+  driver:
+    ImageLoaded|contains: '\spool\drivers\'
+    Company|contains: ['Microsoft', 'HP', 'Canon', 'Epson', 'Brother', 'Xerox', 'Lexmark', 'Ricoh', 'Kyocera', 'Samsung']
+  library:
+    ImageLoaded|endswith: ['.dll', '.ocx', '.cpl', '.tmp', '.dat', '.ax']
+  condition: selection and library and not signed and not known and not driver
+---
+title: Unknown Program Uses The Remote Desktop Client
+id: 2200c868-0fdd-5593-8e93-55f217199225
+name: win_rdp_module
+status: experimental
+description: The remote desktop control was loaded by a program that is not a remote desktop client.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+logsource:
+  product: windows
+  category: image_load
+detection:
+  selection:
+    ImageLoaded|endswith: ['\mstscax.dll', '\AxInterop.MSTSCLib.dll', '\Interop.MSTSCLib.dll']
+  home:
+    Image|startswith: ['C:\Windows\', 'C:\Program Files']
+  condition: selection and not home
+---
+title: Fake Windows Folder Created
+id: af5061a5-5c4a-5d9f-b749-6c58c79c42ce
+name: win_fake_system_folder
+status: experimental
+description: A program file was written to an imitation of the system folder, which fools the elevation prompt.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1548.002
+logsource:
+  product: windows
+  category: file_event
+detection:
+  selection:
+    TargetFilename|contains: ['\Temp\system32\', '\Windows \System32\', '\Users\Public\system32\', '\Downloads\system32\']
+    TargetFilename|endswith: ['.exe', '.dll', '.msc', '.cpl']
+  condition: selection
+---
+title: Unknown Program Wrote A Printer Driver
+id: 8b3b410e-0404-59fa-b68a-7ab8ab389c76
+name: win_printer_driver_drop
+status: experimental
+description: Only the print spooler and installers place files there. Its libraries run with full rights.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1547.012
+logsource:
+  product: windows
+  category: file_event
+detection:
+  selection:
+    TargetFilename|contains: '\spool\drivers\'
+    TargetFilename|endswith: '.dll'
+  known:
+    Image|endswith: ['\spoolsv.exe', '\msiexec.exe', '\TiWorker.exe', '\poqexec.exe', '\svchost.exe', '\drvinst.exe', '\TrustedInstaller.exe', '\PrintIsolationHost.exe', '\DismHost.exe']
+  condition: selection and not known
+---
+title: Hosts File Changed
+id: 98645aaa-9877-598a-b762-19f836a2a721
+name: win_hosts_file
+status: experimental
+description: Entries in this file send names to other addresses, for example to block updates.
+level: medium
+tags:
+  - attack.impact
+  - attack.t1565.001
+logsource:
+  product: windows
+  category: file_event
+detection:
+  selection:
+    TargetFilename|endswith: '\drivers\etc\hosts'
+  setup:
+    Image|endswith: ['\TiWorker.exe', '\poqexec.exe', '\TrustedInstaller.exe', '\setuphost.exe']
+  condition: selection and not setup
+---
+title: Mail Or Web Server Configuration Edited
+id: ef7e6cf7-cb92-5f3b-bee9-ec65fbc83341
+name: win_server_config_edited
+status: experimental
+description: A program other than the server or an installer changed a file that can load additional code into it.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1505.003
+logsource:
+  product: windows
+  category: file_event
+detection:
+  selection:
+    TargetFilename|endswith: ['\TransportRoles\Shared\agents.config', '\inetsrv\config\applicationHost.config', '\inetsrv\config\administration.config', '\EdgeTransport.exe.config']
+  known:
+    Image|endswith: ['\w3wp.exe', '\msiexec.exe', '\InetMgr.exe', '\svchost.exe', '\TiWorker.exe', '\appcmd.exe', '\ExSetupUI.exe', '\ExSetup.exe', '\iissetup.exe', '\TrustedInstaller.exe', '\poqexec.exe', '\DismHost.exe']
+  condition: selection and not known
+---
+title: Remote Shell Over Windows File Sharing
+id: a323eb62-f73e-5e47-b183-3ab342b38c45
+name: win_remote_shell_pipe
+status: experimental
+description: Input and output of a program travel through named pipes, as PsExec and its copies do, whatever they are called.
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1570
+logsource:
+  product: windows
+  category: pipe_created
+detection:
+  psexec:
+    PipeName|endswith: ['-stdin', '-stdout', '-stderr']
+  tools:
+    PipeName|contains: ['\RemCom', '\csexec', '\paexec', '\kekeo', '\mimi', '\msagent_', '\postex_', '\MSSE-', '\status_', '\gruntsvc', '\lsadump', '\cachedump', '\wceservicepipe', '\PSHost.evil', '\spoolss_', '\jaccdpqnvbrrxlaf']
+  condition: 1 of them
+---
+title: Management Channel Opened From The Network
+id: 248ba528-6dec-5501-8848-3ad04279879e
+name: win_pipe_from_network
+status: experimental
+description: Another machine connected to a management interface of Windows.
+level: low
+tags:
+  - attack.discovery
+  - attack.t1021.002
+logsource:
+  product: windows
+  category: pipe_created
+detection:
+  selection:
+    Image: 'System'
+    EventID: 18
+    PipeName: ['\lsass', '\samr', '\lsarpc', '\browser', '\atsvc', '\epmapper', '\eventlog', '\InitShutdown', '\LSM_API_service', '\ntsvcs', '\srvsvc', '\svcctl', '\wkssvc', '\winreg', '\spoolss', '\netlogon', '\trkwks', '\scerpc', '\plugplay', '\W32TIME_ALT', '\PIPE_EVENTROOT\CIMV2SCM EVENT PROVIDER', '\netdfs', '\efsrpc']
+  condition: selection
+---
+title: PowerShell Connected To A Management Port
+id: 0249da08-da24-59a7-a592-c8d73e18f025
+name: win_powershell_admin_ports
+status: experimental
+description: PowerShell itself opened a connection to the directory, file sharing or remote control of another machine.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  selection:
+    Image|endswith: ['\powershell.exe', '\pwsh.exe', '\powershell_ise.exe', '\rundll32.exe', '\regsvr32.exe', '\mshta.exe', '\wscript.exe', '\cscript.exe']
+    Initiated: 'true'
+    DestinationPort: [88, 135, 389, 445, 636, 3268, 3389, 1433]
+  own:
+    DestinationIp: ['127.0.0.1', '::1', '0:0:0:0:0:0:0:1']
+  condition: selection and not own
+---
+title: Program That Is No Server Accepted A Connection
+id: d8b1a2ba-bea3-5adb-8ee6-2fcaff24de92
+name: win_unexpected_listener
+status: experimental
+description: Explorer, scripts and Office never wait for connections. Something uses them as a cover or remote control.
+level: high
+tags:
+  - attack.command_and_control
+  - attack.t1571
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  selection:
+    Image|endswith: ['\explorer.exe', '\powershell.exe', '\pwsh.exe', '\cmd.exe', '\wscript.exe', '\cscript.exe', '\mshta.exe', '\rundll32.exe', '\regsvr32.exe', '\notepad.exe', '\winword.exe', '\excel.exe', '\mmc.exe', '\calc.exe']
+    Initiated: 'false'
+  own:
+    SourceIp: ['127.0.0.1', '::1', '0:0:0:0:0:0:0:1']
+  condition: selection and not own
+---
+title: Unusual Program Connects To Remote Desktop
+id: 51d852ab-3624-57b2-ab69-6059e534d6e2
+name: win_mstsc_other_program
+status: experimental
+description: A program outside the usual folders connects to the remote desktop port.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+logsource:
+  product: windows
+  category: network_connection
+detection:
+  selection:
+    Initiated: 'true'
+    DestinationPort: 3389
+  home:
+    Image|startswith: ['C:\Windows\', 'C:\Program Files', 'System', '<unknown']
+  condition: selection and not home
+---
+title: Command Output Collected Over The Network
+id: 901cf0fa-551f-5bad-a540-e11a56917ca1
+name: win_remote_output_command
+status: experimental
+description: The output of a command goes to a file on a local share. Remote control tools read it from there.
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1047
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  command:
+    CommandLine|re: '(?i)>\s*"?\\\\(127\.0\.0\.1|localhost|::1)\\'
+  parent:
+    ParentCommandLine|re: '(?i)>\s*"?\\\\(127\.0\.0\.1|localhost|::1)\\'
+  condition: 1 of them
+---
+title: Command Weakens The Antivirus
+id: 7effd6a8-396e-5193-aa6b-61c963525ac6
+name: win_defender_command
+status: experimental
+description: A command switches off checks, adds an exception or lets threats pass.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  powershell:
+    CommandLine|re: '(?i)(Set|Add)-MpPreference\s.*-(Disable|Exclusion|\w*DefaultAction|MAPSReporting|SubmitSamples|PUAProtection|EnableControlledFolder|EnableNetworkProtection|AttackSurface)'
+  service:
+    CommandLine|re: '(?i)\b(sc(\.exe)?"?\s+(stop|config|delete)|net1?(\.exe)?"?\s+stop|taskkill.*/im|fltmc(\.exe)?"?\s+unload)\s+"?(windefend|wdnissvc|wdfilter|sense|mpssvc|eventlog|sysmon(64|drv)?|securityhealthservice|wscsvc|msmpeng)'
+  condition: 1 of them
+---
+title: Database Server Restarted In Recovery Mode
+id: 3e97e1db-87c1-551b-9a32-1612517cd7c6
+name: win_sql_single_user_command
+status: experimental
+description: The command starts SQL Server so that every local administrator controls the database.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1505.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  service:
+    CommandLine|re: '(?i)\bnet1?(\.exe)?"?\s+start\s+"?mssql\S*\s+.*[/-](m|f|T3608)\b'
+  program:
+    Image|endswith: '\sqlservr.exe'
+    CommandLine|re: '\s-m("?\w*"?)?(\s|$)'
+  condition: 1 of them
+---
+title: Shell Or Script Started Through Remote Management
+id: 679374ad-831a-5b0d-b8ee-c6f6b84f2a2d
+name: win_remote_management_child
+status: experimental
+description: The parent is the part of Windows that carries out orders from other machines or from WMI.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.006
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  winrm:
+    ParentImage|endswith: ['\wsmprovhost.exe', '\winrshost.exe']
+  wmi:
+    ParentImage|endswith: '\wmiprvse.exe'
+    Image|endswith: ['\cmd.exe', '\powershell.exe', '\pwsh.exe', '\wscript.exe', '\cscript.exe', '\mshta.exe', '\rundll32.exe', '\regsvr32.exe']
+  wmi_folder:
+    ParentImage|endswith: '\wmiprvse.exe'
+    Image|contains: ['\Users\Public\', '\AppData\Local\Temp\', '\Downloads\', '\Desktop\', '\Windows\Temp\', '\PerfLogs\', '\Temp\', '\$Recycle.Bin\']
+  dcom:
+    ParentImage|endswith: '\mmc.exe'
+    ParentCommandLine|contains: '-Embedding'
+  console:
+    Image|endswith: ['\conhost.exe', '\WerFault.exe']
+  condition: (winrm or wmi or wmi_folder or dcom) and not console
+---
+title: File Put Together From Pieces
+id: 99dc4887-b2fa-5a98-91db-018f8353d808
+name: win_payload_pieces
+status: experimental
+description: Commands append text to a file piece by piece, which slips a program past filters.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1027
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    CommandLine|contains: ['powershell', 'pwsh']
+    CommandLine|re: '(?i)(out-file\s[^|]*-append|add-content|\[io\.file\]::append)'
+  shell:
+    CommandLine|contains: ['cmd', '-command', '-c ']
+  condition: selection and shell
+---
+title: Linux Installed Inside Windows
+id: c7ea6d7a-6ff5-50aa-97b2-0d0dfd2f40e7
+name: win_linux_installed
+status: experimental
+description: Programs in this Linux are hardly visible to Windows security tools. Developers need it, servers rarely do.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1564
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  feature:
+    CommandLine|contains: ['Subsystem-Linux', 'VirtualMachinePlatform']
+    CommandLine|contains|all: ['enable']
+  tool:
+    Image|endswith: '\wsl.exe'
+    CommandLine|contains: '--install'
+  condition: 1 of them
+---
+title: Program Can Read The Password Store
+id: ce0fcd83-f241-5a0f-add4-64a5b838d30a
+name: win_lsass_access
+status: experimental
+description: A program that does not belong to Windows or the antivirus asked for the right to read the memory of LSASS.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1003.001
+logsource:
+  product: windows
+  category: process_access
+detection:
+  selection:
+    TargetImage|endswith: '\lsass.exe'
+    GrantedAccess: ['0x1010', '0x1410', '0x1438', '0x143a', '0x147a', '0x1fffff', '0x1f0fff', '0x1f1fff', '0x1f2fff', '0x1f3fff', '0x1f3fff', '0x40', '0x810', '0x820']
+  known:
+    SourceImage|startswith: ['C:\Windows\System32\', 'C:\Windows\SysWOW64\', 'C:\Program Files\', 'C:\Program Files (x86)\', 'C:\ProgramData\Microsoft\Windows Defender\', 'C:\Windows\Sysmon', 'C:\Windows\CCM\']
+  script:
+    SourceImage|endswith: ['\powershell.exe', '\pwsh.exe', '\rundll32.exe', '\cscript.exe', '\wscript.exe', '\mshta.exe', '\regsvr32.exe', '\cmd.exe', '\notepad.exe']
+  condition: selection and (not known or script)
+---
+title: Script Or Program Placed In The Startup Folder
+id: 5e2e157b-9ae8-55b9-9384-f2c3ceb8e169
+name: win_startup_file
+status: experimental
+description: The file runs at every login.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1547.001
+logsource:
+  product: windows
+  category: file_event
+detection:
+  selection:
+    TargetFilename|contains: '\Start Menu\Programs\Startup\'
+    TargetFilename|endswith: ['.exe', '.bat', '.cmd', '.vbs', '.js', '.ps1', '.hta', '.scr', '.dll', '.url', '.jse', '.wsf']
+  condition: selection
+---
+title: Hidden Autostart In WMI
+id: f323f5af-453e-5bd1-b7f4-b299f215ff0e
+name: win_wmi_subscription
+status: experimental
+description: A command is tied to an event such as a login or a time. It lies in no startup folder.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1546.003
+logsource:
+  product: windows
+  category: wmi_event
+detection:
+  selection:
+    EventID: [19, 20, 21]
+  standard:
+    Filter|contains: 'SCM Event Log Filter'
+  standard_name:
+    Name|contains: 'SCM Event Log'
+  condition: selection and not 1 of standard*

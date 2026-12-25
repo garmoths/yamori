@@ -69,6 +69,9 @@ func TestEventCount(t *testing.T) {
 		{"outside window", []*event.Event{f(0, "a"), f(1, "a"), f(61, "a")}, 0},
 		{"window slides", []*event.Event{f(0, "a"), f(50, "a"), f(70, "a"), f(80, "a")}, 1},
 		{"out of order arrival", []*event.Event{f(20, "a"), f(0, "a"), f(10, "a")}, 1},
+		{"one event from the future hides nothing", []*event.Event{f(90000, "a"), f(0, "a"), f(1, "a"), f(2, "a")}, 1},
+		{"late events after an alert", []*event.Event{f(900, "a"), f(901, "a"), f(902, "a"), f(0, "a"), f(1, "a"), f(2, "a")}, 2},
+		{"late events keep their own window", []*event.Event{f(900, "a"), f(300, "a"), f(301, "a"), f(0, "a"), f(1, "a")}, 0},
 		{"stale arrival does not count", []*event.Event{f(100, "a"), f(99, "a"), f(0, "a")}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {

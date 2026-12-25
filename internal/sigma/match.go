@@ -305,7 +305,16 @@ func (m cmpMatcher) match(v any, _, _ string) bool {
 
 // compileField compiles "Field|mod|mod": value. Unknown modifiers are errors, since
 // ignoring one would silently change what a rule detects.
+// target follows a YAML alias (*name) to the value it stands for.
+func target(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode {
+		return n.Alias
+	}
+	return n
+}
+
 func compileField(key string, val *yaml.Node) (node, error) {
+	val = target(val)
 	seg := strings.Split(key, "|")
 	field, mods := seg[0], seg[1:]
 	if field == "" && !slices.Equal(mods, []string{"all"}) {

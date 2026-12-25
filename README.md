@@ -20,7 +20,7 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 - **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, Windows event logs, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
-- **Ships 49 rules** mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
+- **Ships 258 rules** for Windows, Linux, web servers, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
 - **Loads community rules**: a whole [SigmaHQ](https://github.com/SigmaHQ/sigma) release works as it is, and Nazar points out the rule that causes most of the noise.
 - **Checks files without a server**: `nazar scan` runs every rule on Windows `.evtx` files or text logs.
 - **Knows bad addresses**: import any public feed of addresses, domains or file hashes. New log lines are checked as they arrive, stored ones on request.
@@ -72,20 +72,35 @@ The false positive figure only covers traffic from the bundled simulator. Expect
 
 ### Tested with public attack recordings
 
-The [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) collection holds 278 Windows event log files, each recorded during an attack technique. They were checked with the 3,302 rules of SigmaHQ release r2026-07-01. Neither is part of this repository.
+The recordings are Windows event logs, each made while an attack technique ran. They were checked with the bundled rules and the 3,302 rules of SigmaHQ release r2026-07-01. None of that data is part of this repository. A recording counts as found when at least one alert has medium severity or higher.
 
-| What | Result |
-|---|---|
-| Rules that load | 3,302 of 3,302 |
-| Records read by Nazar's own `.evtx` reader | 37,364, no errors |
-| Field values compared with the `evtx` library | 433,854, all equal apart from how dates are written |
-| Recordings with at least one alert of medium severity or higher | 201 of 278 (72%) |
-| The same with only the bundled rules | 28 of 278 (10%) |
-| 2,434 rules compared with pySigma and SQLite | 2,430 agree on every event |
+**Recordings that were read while writing the rules.** This shows that known gaps were closed, not how well the rules generalise.
 
-The four rules that differ were examined by hand. Each difference comes from the comparison: SQLite compares text case-sensitively, does not treat the text `3389` as the number, and sees lists as JSON text.
+| Collection | Before | Now | Bundled rules alone |
+|---|---|---|---|
+| [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES), 278 files | 201 (72%) | 269 (97%) | 209 (75%) |
+| [EVTX-to-MITRE-Attack](https://github.com/mdecrevoisier/EVTX-to-MITRE-Attack), 290 files | 151 (52%) | 279 (96%) | 224 (77%) |
 
-An alert means that some rule fired, not that it named the exact technique. The bundled rules focus on Linux, web servers and networks, so load the community rules if you collect Windows logs. How many false alarms they raise on ordinary Windows machines was not measured. On the simulated web traffic, one community rule raised 4,915 false alarms in 100,000 events.
+**Recordings nobody had looked at.** Each number is the first attempt, before any rule was adjusted to that data. This is the figure to expect on new attacks.
+
+| Collection | Found | Without "log cleared" alerts |
+|---|---|---|
+| Half of EVTX-to-MITRE-Attack, after the first round of rules | 109 of 147 (74%) | not counted |
+| [OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets), 70 small recordings, second round | 67 (96%) | 65 (93%) |
+| DeepBlueCLI and YamatoSecurity samples, 32 files, third round | 29 (91%) | 24 (75%) |
+| OTRF, 12 larger recordings, final rules | 12 | 12 |
+
+The last column matters because many authors empty the log before they start recording. That alert is correct but says nothing about the attack.
+
+What these numbers do not say:
+
+- An alert means that some rule fired, not that it named the technique. On the 67 unseen OTRF recordings that are filed under a tactic, an alert named that tactic in 55.
+- Not every recording contains an attack. Some hold a health report, a protection being switched on or an ordinary login. No rule was written for those, so 100% is not a goal.
+- 114 unseen recordings from test labs are few. They cannot prove a rate such as 99%.
+
+**False alarms.** The [ordinary Windows 7 logs](https://github.com/NextronSystems/evtx-baseline) of one test machine, 130,028 records, gave 29 alerts, 12 of them with the bundled rules alone. Most followed from setting up the machine and installing programs. Servers and domain controllers were not measured. On the simulated web traffic, one community rule raised 4,915 false alarms in 100,000 events.
+
+**Reader and engine.** All 3,302 rules load. The `.evtx` reader read 180,980 records without an error, after these logs had exposed one: it failed on records written without a template. On the first collection, 433,854 field values were compared with the `evtx` library and differ only in how dates are written. Of 2,434 rules compared with pySigma and SQLite, 2,430 agree on every event. The other four were examined by hand and come from the comparison: SQLite compares text case-sensitively, does not treat the text `3389` as the number, and sees lists as JSON text.
 
 ## Run it for real
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,15 +28,16 @@ var channels = map[string]string{
 	"microsoft-windows-appxpackaging/operational":                        "appxpackaging-om",
 	"microsoft-windows-windows firewall with advanced security/firewall": "firewall-as",
 	"microsoft-windows-dns client events/operational":                    "dns-client",
-	"dns server": "dns-server", "microsoft-windows-dns-server/analytical": "dns-server-analytic", "microsoft-windows-dns-server/audit": "dns-server-audit",
+	"dns server": "dns-server", "microsoft-windows-dns-server/analytical": "dns-server-analytic", "microsoft-windows-dnsserver/audit": "dns-server-audit", "microsoft-windows-dns-server/audit": "dns-server-audit",
 	"microsoft-windows-ntlm/operational":                 "ntlm",
 	"microsoft-windows-iis-configuration/operational":    "iis-configuration",
 	"microsoft-windows-security-mitigations/kernel mode": "security-mitigations", "microsoft-windows-security-mitigations/user mode": "security-mitigations",
 	"microsoft-windows-applocker/exe and dll": "applocker", "microsoft-windows-applocker/msi and script": "applocker",
 	"microsoft-windows-applocker/packaged app-deployment": "applocker", "microsoft-windows-applocker/packaged app-execution": "applocker",
-	"microsoft-windows-terminalservices-localsessionmanager/operational": "terminalservices-localsessionmanager",
-	"microsoft-windows-smbserver/connectivity":                           "smbserver-connectivity",
-	"microsoft-windows-smbclient/security":                               "smbclient-security", "microsoft-windows-smbclient/connectivity": "smbclient-connectivity",
+	"microsoft-windows-terminalservices-localsessionmanager/operational":     "terminalservices-localsessionmanager",
+	"microsoft-windows-terminalservices-remoteconnectionmanager/operational": "terminalservices-remoteconnectionmanager", "microsoft-windows-winrm/operational": "winrm",
+	"microsoft-windows-smbserver/connectivity": "smbserver-connectivity",
+	"microsoft-windows-smbclient/security":     "smbclient-security", "microsoft-windows-smbclient/connectivity": "smbclient-connectivity",
 	"microsoft-windows-shell-core/operational":   "shell-core",
 	"microsoft-windows-printservice/operational": "printservice-operational", "microsoft-windows-printservice/admin": "printservice-admin",
 	"openssh/operational":                                                      "openssh",
@@ -158,11 +160,108 @@ func WindowsRecord(when time.Time, system, data map[string]any) (*event.Event, e
 	if ev.Source.Service == "" {
 		ev.Source.Service = channel
 	}
+	if channel == "" { // traces have a provider only
+		ev.Source.Service = strings.ToLower(Str(sys["Provider_Name"]))
+	}
 	ev.Source.Category = category(ev.Source.Service, id, f)
+	extract(ev, id)
 	entities(ev, id)
 	ev.Message = summary(ev, id)
 	return ev, nil
 }
+
+var integrity = map[string]string{"S-1-16-4096": "Low", "S-1-16-8192": "Medium", "S-1-16-8448": "Medium", "S-1-16-12288": "High", "S-1-16-16384": "System"}
+
+// rename copies values to the field names of Sysmon, given as pairs of new and old name.
+func rename(f map[string]any, pairs ...string) {
+	for i := 0; i < len(pairs); i += 2 {
+		if _, taken := f[pairs[i]]; !taken && f[pairs[i+1]] != nil {
+			f[pairs[i]] = f[pairs[i+1]]
+		}
+	}
+}
+
+var volume = regexp.MustCompile(`(?i)^\\device\\harddiskvolume\d+\\`)
+
+// dosPath turns a device path into one with a drive letter. The letter is not in the event;
+// C: is right for the system volume, which is the one that rules look at.
+func dosPath(s string) string { return volume.ReplaceAllLiteralString(s, `C:\`) }
+
+var controlSet = regexp.MustCompile(`(?i)\\SYSTEM\\ControlSet\d+\\`)
+
+func registryPath(s string) string {
+	low := strings.ToLower(s)
+	for from, to := range map[string]string{`\registry\machine`: "HKLM", `\registry\user`: "HKU"} {
+		if strings.HasPrefix(low, from) {
+			s = to + s[len(from):]
+		}
+	}
+	return controlSet.ReplaceAllLiteralString(s, `\System\CurrentControlSet\`)
+}
+
+func accessMask(v any) uint64 {
+	n, _ := strconv.ParseUint(Str(v), 0, 64)
+	return n
+}
+
+func lines(v any) string {
+	list, ok := v.([]any)
+	if !ok {
+		return Str(v)
+	}
+	out := make([]string, len(list))
+	for i, x := range list {
+		out[i] = Str(x)
+	}
+	return strings.Join(out, "\n")
+}
+
+var (
+	sqlClient  = regexp.MustCompile(`(?:\[CLIENT: |<address>)([0-9A-Fa-f.:]+)`)
+	clientPort = regexp.MustCompile(`^\[?([0-9A-Fa-f.:]+?)\]?:\d+$`)
+)
+
+// extract reads values that some programs write into a text instead of into fields.
+func extract(ev *event.Event, id int64) {
+	f := ev.Fields
+	set := func(k, v string) {
+		if _, taken := f[k]; !taken && v != "" {
+			f[k] = v
+		}
+	}
+	switch provider := strings.ToUpper(Str(f["Provider_Name"])); {
+	case strings.HasPrefix(provider, "MSSQL"):
+		text := lines(f["Data"])
+		if m := sqlClient.FindStringSubmatch(text); m != nil {
+			set("ClientAddress", m[1])
+		}
+		if list, ok := f["Data"].([]any); ok && id == 18456 && len(list) > 0 {
+			set("user", Str(list[0]))
+		}
+		if id == 33205 { // the audit record is a list of "name:value" lines
+			for l := range strings.Lines(text) {
+				if k, v, ok := strings.Cut(strings.TrimSpace(l), ":"); ok && sqlFields[k] {
+					set(k, v)
+				}
+			}
+			set("user", Str(f["server_principal_name"]))
+		}
+	case ev.Source.Service == "openssh":
+		if process := Str(f["process"]); strings.HasPrefix(process, "sshd") {
+			ev.Message = Str(f["payload"])
+			enrichSSH(ev)
+		}
+	case strings.HasPrefix(ev.Source.Service, "microsoft-windows-remotedesktopservices"):
+		if m := clientPort.FindStringSubmatch(Str(f["ClientIP"])); m != nil {
+			set("ClientAddress", m[1])
+		}
+	case ev.Source.Service == "terminalservices-remoteconnectionmanager" && id == 1149:
+		set("user", Str(f["Param1"]))
+		set("ClientAddress", Str(f["Param3"]))
+	}
+}
+
+var sqlFields = map[string]bool{"action_id": true, "succeeded": true, "server_principal_name": true, "target_server_principal_name": true, "database_name": true, "object_name": true, "statement": true}
 
 func category(service string, id int64, f map[string]any) string {
 	switch {
@@ -172,12 +271,48 @@ func category(service string, id int64, f map[string]any) string {
 		}
 		return sysmon[id]
 	case service == "security" && id == 4688:
-		for to, from := range map[string]string{"Image": "NewProcessName", "ParentImage": "ParentProcessName", "CommandLine": "ProcessCommandLine", "User": "SubjectUserName", "IntegrityLevel": "MandatoryLabel", "ProcessId": "NewProcessId", "LogonId": "SubjectLogonId"} {
-			if _, taken := f[to]; !taken && f[from] != nil {
-				f[to] = f[from]
-			}
+		if name := integrity[Str(f["MandatoryLabel"])]; name != "" {
+			f["IntegrityLevel"] = name
 		}
+		rename(f, "Image", "NewProcessName", "ParentImage", "ParentProcessName", "CommandLine", "ProcessCommandLine", "User", "SubjectUserName", "IntegrityLevel", "MandatoryLabel", "ProcessId", "NewProcessId", "LogonId", "SubjectLogonId")
 		return "process_creation"
+	case service == "security" && id == 4657:
+		key := registryPath(Str(f["ObjectName"]))
+		if name := Str(f["ObjectValueName"]); name != "" {
+			key += `\` + name
+		}
+		f["TargetObject"], f["EventType"] = key, "SetValue"
+		rename(f, "Image", "ProcessName", "Details", "NewValue")
+		if f["OperationType"] == "%%1906" {
+			f["EventType"] = "DeleteValue"
+			return "registry_delete"
+		}
+		return "registry_set"
+	case service == "security" && (id == 4656 || id == 4663):
+		target, mask := dosPath(Str(f["ObjectName"])), accessMask(f["AccessMask"])
+		switch {
+		case f["ObjectType"] == "Process":
+			f["TargetImage"] = target
+			rename(f, "SourceImage", "ProcessName", "GrantedAccess", "AccessMask")
+			return "process_access"
+		case id == 4663 && f["ObjectType"] == "File" && mask&6 != 0: // write or append
+			f["TargetFilename"] = target
+			rename(f, "Image", "ProcessName")
+			return "file_event"
+		}
+	case service == "security" && id == 5156:
+		f["Image"] = dosPath(Str(f["Application"]))
+		f["Initiated"] = strconv.FormatBool(f["Direction"] == "%%14593")
+		rename(f, "SourceIp", "SourceAddress", "DestinationIp", "DestAddress", "DestinationPort", "DestPort")
+		if f["Direction"] == "%%14592" { // Windows names the local end first, Sysmon the caller
+			f["SourceIp"], f["DestinationIp"] = f["DestinationIp"], f["SourceIp"]
+			f["DestinationPort"] = f["SourcePort"]
+		}
+		return "network_connection"
+	case service == "powershell-classic" && id == 800: // what a pipeline ran, in plain text
+		text := lines(f["Data"])
+		f["ScriptBlockText"], f["Payload"], f["ContextInfo"] = text, text, text
+		return "ps_pipeline"
 	case service == "powershell" && id == 4104:
 		return "ps_script"
 	case service == "powershell" && id == 4103:

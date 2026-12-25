@@ -1,0 +1,382 @@
+title: PowerShell Restriction Removed
+id: b631a637-7e16-5aef-b85a-70a32d1954dc
+name: win_language_mode_off
+status: experimental
+description: The setting that limits PowerShell to harmless commands was deleted or changed.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  category: registry_event
+detection:
+  selection:
+    TargetObject|endswith: '\__PSLockdownPolicy'
+  condition: selection
+---
+title: PowerShell Script Protection Turned Off
+id: 2c50cc6c-4898-5b0e-bbe1-6936bbd9021e
+name: win_execution_policy
+status: experimental
+description: Scripts from any source may now run on this machine.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1059.001
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|endswith: '\ExecutionPolicy'
+    Details: ['Unrestricted', 'Bypass']
+  condition: selection
+---
+title: Network Share Added
+id: fe5fdd5f-ac36-5ed9-bd7f-574d7c67245a
+name: win_share_registry
+status: experimental
+description: A folder of this machine can now be opened from the network.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\Services\LanmanServer\Shares\'
+  standard:
+    TargetObject|endswith: ['\SYSVOL', '\NETLOGON', '\print$']
+  condition: selection and not standard
+---
+title: Access Without Sign-In Allowed
+id: 0b44f890-0593-5d0b-899c-083edb6f59e1
+name: win_null_session
+status: experimental
+description: A channel or share of this machine can now be used from the network without an account.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1112
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|endswith: ['\LanmanServer\Parameters\NullSessionPipes', '\LanmanServer\Parameters\NullSessionShares', '\LanmanServer\Parameters\RestrictNullSessAccess', '\Control\Lsa\EveryoneIncludesAnonymous', '\Control\Lsa\RestrictAnonymous', '\Control\Lsa\RestrictAnonymousSAM']
+  system:
+    Image|endswith: ['\services.exe', '\lsass.exe', '\dcpromo.exe', '\TiWorker.exe', '\poqexec.exe', '\svchost.exe', '\TrustedInstaller.exe']
+  condition: selection and not system
+---
+title: Local Account Added To The Account Database
+id: e81142fc-0164-54b0-9e6f-4ef036dd599a
+name: win_local_account_registry
+status: experimental
+description: A new local account appeared on this machine.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1136.001
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\SAM\Domains\Account\Users\Names\'
+  condition: selection
+---
+title: Built-In Administrator Or Admin Group Changed
+id: 11f8dfd7-bb25-5b8e-b6a3-f305b6952151
+name: win_admin_account_registry
+status: experimental
+description: The built-in administrator account or the list of administrators was changed.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  account:
+    TargetObject|contains: '\SAM\Domains\Account\Users\000001F4\'
+    TargetObject|endswith: ['\ForcePasswordReset', '\V', '\F']
+  group:
+    TargetObject|contains: '\SAM\Domains\Builtin\Aliases\00000220\C'
+  setup:
+    Image|endswith: ['\oobe\windeploy.exe', '\setup.exe']
+  condition: (account or group) and not setup
+---
+title: Hidden Autostart Through A Pending Policy
+id: 7687d83f-a90a-5a51-8e0a-dd3709f1e4a5
+name: win_pending_gpo
+status: experimental
+description: The next sign-in will install a file named here, although no policy exists.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1547
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\IEAK\GroupPolicy\PendingGPOs\'
+  condition: selection
+---
+title: Command Planted In The Update Scheduler
+id: 03189f56-23de-54d8-b209-f682ade5f3c3
+name: win_update_scheduler
+status: experimental
+description: The update service will run this command with full rights.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1068
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\WindowsUpdate\Orchestrator\UScheduler'
+    TargetObject|endswith: ['\cmdLine', '\startArg', '\pauseArg']
+    Details|contains: ['cmd', 'powershell', '/c ', '\Users\', '\Temp\', '\ProgramData\', 'rundll32', 'whoami']
+  condition: selection
+---
+title: Location Of Windows Faked For One User
+id: 4b076aa9-1747-55f9-87e6-9b755dc4f003
+name: win_environment_hijack
+status: experimental
+description: Programs with high rights now look for Windows files in a folder the user controls.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1548.002
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|endswith: ['\Volatile Environment\SYSTEMROOT', '\Environment\SYSTEMROOT', '\Environment\windir', '\Volatile Environment\windir', '\Environment\COR_PROFILER_PATH', '\Volatile Environment\SystemDrive']
+  condition: selection
+---
+title: File Type Or Link Opens A Shell
+id: fede6bc4-1014-5b7d-90c1-c63bc088267d
+name: win_file_type_hijack
+status: experimental
+description: A user changed what Windows opens for a file type or system link. It now starts a shell.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1546.001
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: ['_Classes\', '\Software\Classes\']
+    TargetObject|re: '(?i)\\shell\\[^\\]+\\command(\\|$)'
+    Details|contains: ['cmd.exe', 'powershell', 'pwsh', 'mshta', 'wscript', 'cscript', 'rundll32', 'regsvr32', '\Temp\', '\Users\Public\']
+  known:
+    TargetObject|contains: ['\cmdfile\', '\batfile\', '\Directory\', '\Drive\', '\Microsoft.PowerShell', 'jsfile', 'vbsfile', 'jsefile', 'vbefile', 'wsffile', 'dllfile', 'cplfile', 'htafile', 'WSHFile', 'InternetShortcut', 'scrfile', '\InfFile', 'inffile', 'CLSID']
+  condition: selection and not known
+---
+title: Printer Tells Windows To Load A Library
+id: 34af4ddc-ae14-5282-b7c8-bbed685025d9
+name: win_printer_library
+status: experimental
+description: A printer setting names a library that the print spooler loads with full rights.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1547.012
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\Print\Printers\'
+    TargetObject|contains|all: ['\CopyFiles\', 'Module']
+  points:
+    TargetObject|contains: '\Print\Printers\'
+    Details|contains: ['\spool\drivers\x64\4\', '\ProgramData\', '\Users\']
+    Details|endswith: '.dll'
+  condition: 1 of them
+---
+title: Registry Link Planted
+id: d03c6677-20e1-5b3a-b6b2-11ddc0d4e51c
+name: win_registry_link
+status: experimental
+description: A link in the registry redirects a program with high rights to another key.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1112
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|endswith: '\SymbolicLinkValue'
+  system:
+    Image|endswith: ['\services.exe', '\smss.exe', '\TiWorker.exe', '\System', '\poqexec.exe', '\svchost.exe']
+  kernel:
+    Image: 'System'
+  condition: selection and not system and not kernel
+---
+title: Start Of A Security Service Changed
+id: cc847392-8e37-58c5-970f-94515a1a9e32
+name: win_security_service_start
+status: experimental
+description: A service that protects this machine was set to start later or never.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: ['\Services\WinDefend\', '\Services\WdNisSvc\', '\Services\WdNisDrv\', '\Services\WdFilter\', '\Services\WdBoot\', '\Services\Sense\', '\Services\SecurityHealthService\', '\Services\EventLog\', '\Services\mpssvc\', '\Services\wscsvc\', '\Services\Sysmon', '\Services\MsSecCore\']
+    TargetObject|endswith: '\Start'
+    Details: ['DWORD (0x00000003)', 'DWORD (0x00000004)', '3', '4']
+  installer:
+    Image|endswith: ['\TiWorker.exe', '\MpSigStub.exe', '\MsMpEng.exe', '\poqexec.exe', '\TrustedInstaller.exe']
+  condition: selection and not installer
+---
+title: Remote Desktop Policy Changed By Hand
+id: 0fd6c6a9-35e1-56b7-9b05-fa8a73cfba36
+name: win_rdp_policy
+status: experimental
+description: A command changed how remote desktop works, for example to watch sessions without asking.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021.001
+logsource:
+  product: windows
+  category: registry_event
+detection:
+  selection:
+    TargetObject|contains: ['\Policies\Microsoft\Windows NT\Terminal Services', '\Control\Terminal Server\']
+    Image|endswith: ['\reg.exe', '\powershell.exe', '\pwsh.exe', '\cmd.exe', '\regedit.exe', '\wmiprvse.exe', '\python.exe']
+  condition: selection
+---
+title: Unknown Program Listens To The Keyboard
+id: 84205c42-f4ac-5ee4-9d14-74dc4eb30719
+name: win_keylogger_input
+status: experimental
+description: A program outside the usual folders opened direct access to keyboard and mouse.
+level: medium
+tags:
+  - attack.collection
+  - attack.t1056.001
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\DirectInput\MostRecentApplication\'
+  home:
+    Image|startswith: ['C:\Windows\', 'C:\Program Files', 'D:\Games\', 'D:\Steam']
+  condition: selection and not home
+---
+title: Machine Password Replaced
+id: cc9e5e7a-5fa3-5438-8c3c-4d0f2d817fbf
+name: win_machine_secret
+status: experimental
+description: This is normal once a month. At other times it can prepare a takeover of the machine account.
+level: low
+tags:
+  - attack.credential_access
+  - attack.t1003.004
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\Policy\Secrets\$MACHINE.ACC\CurrVal'
+  condition: selection
+---
+title: Service Set To Run A Shell Or A Writable File
+id: f0b3bfaa-4902-58bd-a16a-caacae4aaa23
+name: win_service_registry
+status: experimental
+description: The program of a service was set to a command or to a file any user can replace.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1543.003
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: '\Services\'
+    TargetObject|endswith: ['\ImagePath', '\ServiceDll', '\FailureCommand']
+    Details|contains: ['%COMSPEC%', 'cmd.exe', 'cmd /', 'powershell', 'pwsh', 'mshta', 'regsvr32', '\\127.0.0.1\', '\ADMIN$', '\Users\Public\', '\AppData\', '\Temp\', '\PerfLogs\']
+  condition: selection
+---
+title: Suspicious Program Starts With Windows
+id: aed29b2c-edc8-581a-a1af-ae7aaaabb6bc
+name: win_run_key
+status: experimental
+description: A script, a shell or a file from a folder anyone can write to now runs at every login.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1547.001
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  key:
+    TargetObject|contains: ['\CurrentVersion\Run\', '\CurrentVersion\RunOnce\', '\CurrentVersion\RunServices\', '\Policies\Explorer\Run\', '\Winlogon\Userinit', '\Winlogon\Shell', '\Windows\Load', '\Windows\Run', '\Environment\UserInitMprLogonScript']
+  value:
+    Details|contains: ['powershell', 'pwsh', 'cmd.exe', 'cmd /', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', '\Users\Public\', '\Temp\', '\Downloads\', '\Windows\Tasks\', '.vbs', '.js', '.hta', '.bat', '.ps1', 'http']
+  cleanup:
+    Details|contains: ['cmd.exe /q /c del', 'cmd.exe /q /c rmdir']
+  condition: key and value and not cleanup
+---
+title: Program Replaced Through A Debugger Setting
+id: 55081f2e-7e1c-5bdd-8a3a-67c5bb089c6e
+name: win_debugger_hijack
+status: experimental
+description: When this program starts, Windows now runs another one instead, even on the login screen.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1546.008
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|contains: ['\Image File Execution Options\', '\SilentProcessExit\']
+    TargetObject|endswith: ['\Debugger', '\MonitorProcess', '\VerifierDlls']
+  condition: selection
+---
+title: Library Added To The Windows Login
+id: 91c02ff1-f1ea-531f-a134-8b84cb8dc67f
+name: win_logon_library
+status: experimental
+description: The library sees every password that is entered on this machine.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1547.005
+logsource:
+  product: windows
+  category: registry_set
+detection:
+  selection:
+    TargetObject|endswith: ['\Control\Lsa\Security Packages', '\Control\Lsa\OSConfig\Security Packages', '\Control\Lsa\Notification Packages', '\Control\Lsa\Authentication Packages', '\Windows\AppInit_DLLs', '\Session Manager\AppCertDlls', '\WDigest\UseLogonCredential']
+  plain:
+    Details: ['DWORD (0x00000000)', '(Empty)', '']
+  system:
+    Image|endswith: ['\TiWorker.exe', '\poqexec.exe', '\TrustedInstaller.exe']
+  condition: selection and not plain and not system

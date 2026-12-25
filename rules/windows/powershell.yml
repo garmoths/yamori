@@ -1,0 +1,292 @@
+title: Disguised PowerShell Script
+id: ccdf857e-a4d7-5141-90d7-9800c6662afe
+name: win_ps_obfuscated
+status: experimental
+description: Words are cut into pieces or mixed with stray characters, so that nobody can search for them.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1027
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  pieces:
+    ScriptBlockText|re: "(?s)('[^'\\s]{0,12}'\\s*\\+\\s*'[^'\\s]{0,12}'.{0,200}?){3}"
+  quotes:
+    ScriptBlockText|re: "(?i)&\\s*\\(\\s*['\"][a-z-]{1,6}['\"]\\s*\\+"
+  ticks:
+    ScriptBlockText|re: '(?i)([a-z]`[a-z]+){3}'
+  format:
+    ScriptBlockText|re: '(?i)(\{\d+\}){4,}[^\n]{0,20}-f'
+  chars:
+    ScriptBlockText|re: '(?i)(\[char\]\s*\(?(0x)?[0-9a-f]+\)?\s*\+\s*){4}'
+  join:
+    ScriptBlockText|re: '(?i)-join\s*\(?\s*\$?\(?\s*[\(\[''"].{0,400}\[char\]'
+  condition: 1 of them
+---
+title: PowerShell Downloads And Runs Code
+id: 73b11340-edfb-5377-a066-04baa2f53d0e
+name: win_ps_download_run
+status: experimental
+description: The script fetches text or a file from the internet and runs it at once.
+level: high
+tags:
+  - attack.execution
+  - attack.t1059.001
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  fetch:
+    ScriptBlockText|contains: ['DownloadString(', 'DownloadFile(', 'DownloadData(', 'Net.WebClient', 'Invoke-WebRequest', 'Invoke-RestMethod', 'Start-BitsTransfer', 'Msxml2.XMLHTTP']
+  run:
+    ScriptBlockText|re: '(?i)(\biex\b|invoke-expression|\[Reflection\.Assembly\]::Load|start-process|invoke-item|&\s*\(|\bii\b )'
+  module:
+    ScriptBlockText|contains: ['# Copyright', 'SIG # Begin signature block', '.ExternalHelp']
+  condition: fetch and run and not module
+---
+title: PowerShell Unpacks Hidden Code
+id: 7d906643-8084-5457-aa6d-232240038cb1
+name: win_ps_unpack
+status: experimental
+description: Code is stored as unreadable text, unpacked in memory and run without touching the disk.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1140
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  decode:
+    ScriptBlockText|contains: ['FromBase64String', 'GzipStream', 'DeflateStream']
+  run:
+    ScriptBlockText|re: '(?i)(\biex\b|invoke-expression|\[(System\.)?Reflection\.Assembly\]|\]::Load\(|VirtualAlloc|DynamicInvoke|GetDelegateForFunctionPointer)'
+  condition: decode and run
+---
+title: PowerShell Creates An Autostart
+id: 5065282c-da9c-5fe3-ab93-c3c9693f1274
+name: win_ps_persistence
+status: experimental
+description: A service, task or event subscription is created that runs by itself later.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1543.003
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  service:
+    ScriptBlockText|re: '(?im)^\s*(New-Service|Register-ScheduledTask|schtasks(\.exe)?\s+/create|sc\.exe\s+create)\b'
+  wmi:
+    ScriptBlockText|contains: ['root/subscription', 'root\subscription', '__EventFilter', 'CommandLineEventConsumer', 'ActiveScriptEventConsumer', '__FilterToConsumerBinding']
+  printer:
+    ScriptBlockText|re: '(?i)Add-PrinterPort\s+-Name\s+\S*[\\:]'
+  module:
+    ScriptBlockText|contains: ['SIG # Begin signature block', '.ExternalHelp']
+  condition: (service or wmi or printer) and not module
+---
+title: PowerShell Weakens The Antivirus
+id: 8b475ef3-7f7e-523b-a544-0195aa41f0d2
+name: win_ps_weakens_defender
+status: experimental
+description: The command switches off checks, adds exceptions or lets threats pass.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|re: '(?i)(Set|Add)-MpPreference\s[^\n]*-(Disable|Exclusion|\w*DefaultAction|MAPSReporting|SubmitSamples|PUAProtection|EnableControlledFolder|AttackSurface)'
+  remove:
+    ScriptBlockText|re: '(?i)(Uninstall-WindowsFeature|Remove-WindowsFeature|Disable-WindowsOptionalFeature)[^\n]*Defender'
+  amsi:
+    ScriptBlockText|contains: ['amsiInitFailed', 'AmsiUtils', 'AmsiScanBuffer', 'amsi.dll']
+  condition: 1 of them
+---
+title: PowerShell Explores Accounts Or The Domain
+id: 59d85ca7-bed5-5045-adbe-a32b12b4e5bf
+name: win_ps_discovery
+status: experimental
+description: The command lists administrators, trusts, controllers or firewall rules.
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1069
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|contains: ['Get-LocalGroupMember', 'Get-LocalUser', 'Get-LocalGroup', 'DirectoryServices.ActiveDirectory', 'DirectoryServices.DirectorySearcher', 'Get-ADUser ', 'Get-ADGroupMember', 'Get-ADComputer', 'Get-ADTrust', 'Get-ADDomain', 'Get-ADForest', 'Get-ADDefaultDomainPasswordPolicy', 'Get-ADObject', 'Get-NetFirewallRule', 'Get-NetFirewallProfile', 'Get-SmbShare', 'Get-SmbSession', 'Get-MpPreference', 'Get-MpComputerStatus', 'Get-NetTCPConnection', 'Get-DomainController', 'Get-NetUser', 'Get-NetComputer', 'Invoke-ShareFinder', 'Get-GPO ', 'gpresult', 'nltest', 'Get-NetSession', 'Get-Process lsass', '[adsisearcher]', 'KerberosRequestorSecurityToken', 'Get-WmiObject Win32_UserAccount', 'Get-CimInstance Win32_UserAccount']
+  module:
+    ScriptBlockText|contains: ['SIG # Begin signature block', '.ExternalHelp', '# Copyright (c) Microsoft']
+    # Modules bring their own functions, which mention these names without calling them.
+  condition: selection and not module
+---
+title: PowerShell Opens A Hidden Channel
+id: cf9068b0-5406-59d6-a4d4-088877c653f6
+name: win_ps_channel
+status: experimental
+description: The script passes commands through a named pipe or a raw network connection.
+level: high
+tags:
+  - attack.command_and_control
+  - attack.t1071
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|contains: ['NamedPipeServerStream', 'NamedPipeClientStream', 'Net.Sockets.TCPClient', 'Net.Sockets.TcpListener', 'Sockets.UdpClient', 'Net.HttpListener']
+  condition: selection
+---
+title: PowerShell Opens The Machine To Remote Access
+id: 00b833db-66cf-5bf7-a7b5-f71287709c12
+name: win_ps_remote_change
+status: experimental
+description: The command enables remote access, opens the firewall or works on other machines.
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1021
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|re: '(?im)^\s*(Enable-PSRemoting|New-NetFirewallRule|Set-NetFirewallProfile|Set-NetFirewallRule|Enable-NetFirewallRule|Disable-NetFirewallRule|Add-WindowsCapability|Enter-PSSession|New-PSSession|Invoke-Command|Set-Item\s+wsman|Enable-WSManCredSSP|New-SmbShare|Grant-SmbShareAccess|Add-LocalGroupMember|New-LocalUser|Set-LocalUser|New-ADUser|Add-ADGroupMember|Set-ADUser|Set-ADAccountControl|Set-ADComputer|Set-Service\s[^\n]*sshd)\b'
+  condition: selection
+---
+title: PowerShell Itself Finds This Script Suspicious
+id: 301714b2-3110-5126-bbc2-841a2fc5dafc
+name: win_ps_flagged
+status: experimental
+description: PowerShell marks scripts that use functions typical for attacks and records them even if logging is off.
+level: medium
+tags:
+  - attack.execution
+  - attack.t1059.001
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    EventID: 4104
+    Level: 3
+  module:
+    Path|contains: ['\Program Files\WindowsPowerShell\', '\System32\WindowsPowerShell\', '\Program Files\PowerShell\']
+  condition: selection and not module
+---
+title: Directory Module Loaded In PowerShell
+id: 386f99d7-6432-5a28-b2e3-bf1f54a8709e
+name: win_ps_ad_module
+status: experimental
+description: Administrators use this module every day. On an ordinary workstation it is unusual.
+level: low
+tags:
+  - attack.discovery
+  - attack.t1087.002
+logsource:
+  product: windows
+  category: ps_classic_provider_start
+detection:
+  selection:
+    Data|contains: 'ProviderName=ActiveDirectory'
+  condition: selection
+---
+title: PowerShell Reaches Into Other Programs
+id: 5f5d4974-e7eb-5929-a7cf-a00d90921b38
+name: win_ps_native_code
+status: experimental
+description: The script calls functions of Windows that change or read the memory of programs.
+level: high
+tags:
+  - attack.execution
+  - attack.t1106
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|contains: ['VirtualAlloc', 'WriteProcessMemory', 'CreateRemoteThread', 'MiniDumpWriteDump', 'NtUnmapViewOfSection', 'QueueUserAPC', 'SetThreadContext', 'DuplicateTokenEx', 'ImpersonateLoggedOnUser', 'CreateProcessWithToken', 'AdjustTokenPrivileges', 'GetDelegateForFunctionPointer', 'LsaCallAuthenticationPackage', 'SamConnect', 'RtlCreateUserThread', 'ReadProcessMemory', 'MiniDumpWithFullMemory']
+  condition: selection
+---
+title: PowerShell Records Keys, Screen Or Sound
+id: 951d147c-a1a2-5722-996c-510a9bf0dbc5
+name: win_ps_spying
+status: experimental
+description: The script uses functions for keystrokes, screenshots, the microphone or the clipboard.
+level: high
+tags:
+  - attack.collection
+  - attack.t1056.001
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|contains: ['GetAsyncKeyState', 'GetKeyboardState', 'SetWindowsHookEx', 'GetForegroundWindow', 'CopyFromScreen', 'mciSendString', 'waveInOpen', 'waveInStart', 'Get-Clipboard', 'Windows.Forms.Clipboard', 'OpenClipboard', 'capCreateCaptureWindow', 'Start-CaptureServer']
+  module:
+    ScriptBlockText|contains: ['SIG # Begin signature block', '.ExternalHelp']
+  condition: selection and not module
+---
+title: PowerShell Collects Passwords
+id: a2abc09f-6a99-5e06-8baa-35413841c5e0
+name: win_ps_passwords
+status: experimental
+description: The script reads the Windows vault, browser stores, policy files or password databases, or asks the user.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1555
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|contains: ['PasswordVault', 'VaultEnumerateItems', 'VaultGetItem', 'CredEnumerate', 'CredRead', 'CryptUnprotectData', 'ProtectedData]::Unprotect', '\Login Data', 'logins.json', 'cpassword', 'DefaultPassword', 'ntds.dit', '\config\SAM', 'PromptForCredential', 'GetNetworkCredential().Password', 'Invoke-Mimikatz', 'sekurlsa', 'lsadump', 'comsvcs.dll', 'KeePass', 'Invoke-Kerberoast', 'Invoke-DCSync', 'Get-GPPPassword']
+  module:
+    ScriptBlockText|contains: ['SIG # Begin signature block', '.ExternalHelp']
+  condition: selection and not module
+---
+title: Known Attack Script Loaded In PowerShell
+id: fe21a5ad-ca1c-5e87-b50f-f89b956ac3ad
+name: win_ps_attack_kit
+status: experimental
+description: The names in this script belong to public attack kits.
+level: critical
+tags:
+  - attack.execution
+  - attack.t1059.001
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|contains: ['PowerView', 'PowerUp', 'PowerSploit', 'Invoke-Bloodhound', 'Invoke-ReflectivePEInjection', 'Invoke-Shellcode', 'Invoke-TokenManipulation', 'Invoke-PSInject', 'Invoke-SMBExec', 'Invoke-WMIExec', 'Invoke-PsExec', 'Invoke-Rubeus', 'Invoke-Inveigh', 'Invoke-AllChecks', 'Invoke-UserHunter', 'Find-LocalAdminAccess', 'Get-DomainUser', 'Get-DomainGPO', 'Get-NetDomain', 'Get-Keystrokes', 'Out-Minidump', 'Invoke-PowerShellTcp', 'Invoke-DCOM', 'Invoke-EventVwrBypass', 'Invoke-BypassUAC', 'New-InMemoryModule', 'Invoke-Seatbelt', 'Invoke-WScriptUAC', 'Invoke-SessionGopher', 'Invoke-Nightmare', 'Get-VaultCredential']
+  condition: selection
+---
+title: PowerShell Sends Data Out
+id: af3809d6-b6da-5a4d-b7c4-26b118d5b9d1
+name: win_ps_upload
+status: experimental
+description: The script uploads a file or text to another machine.
+level: medium
+tags:
+  - attack.exfiltration
+  - attack.t1041
+logsource:
+  product: windows
+  category: ps_script
+detection:
+  selection:
+    ScriptBlockText|re: '(?i)(\.Upload(File|String|Data|Values)\w*\(|Invoke-(WebRequest|RestMethod)[^\n]*-(InFile|Method\s+["'']?(Post|Put))|Send-MailMessage)'
+  module:
+    ScriptBlockText|contains: ['SIG # Begin signature block', '.ExternalHelp']
+  condition: selection and not module

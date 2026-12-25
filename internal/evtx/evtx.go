@@ -78,7 +78,7 @@ func chunk(b []byte, yield func(Record, error) bool) bool {
 		rec := Record{ID: binary.LittleEndian.Uint64(b[at+8:]), Time: filetime(binary.LittleEndian.Uint64(b[at+16:]))}
 		p := parser{b: b}
 		root := &node{}
-		err := p.content(at+24, at+size-4, nil, root, 0)
+		err := p.content(at+24, at+size-4, nil, false, root, 0)
 		if err != nil {
 			err = fmt.Errorf("record %d: %w", rec.ID, err)
 		}
@@ -244,7 +244,9 @@ type sub struct {
 	from, to int
 }
 
-func (p *parser) content(at, end int, subs []sub, root *node, depth int) error {
+// content reads tokens into root. Start tags inside a template carry two more bytes than those
+// written directly into a record, which is what tools do that filter and save a log again.
+func (p *parser) content(at, end int, subs []sub, inTemplate bool, root *node, depth int) error {
 	if depth > maxDepth {
 		return errTooDeep
 	}
@@ -274,7 +276,10 @@ func (p *parser) content(at, end int, subs []sub, root *node, depth int) error {
 		case 0x00:
 			return nil
 		case 0x01: // <name
-			if s, at, ok = p.name(at + 6); !ok || len(stack) > maxDepth {
+			if inTemplate {
+				at += 2
+			}
+			if s, at, ok = p.name(at + 4); !ok || len(stack) > maxDepth {
 				return errBroken
 			}
 			if tok&0x40 != 0 {
@@ -344,7 +349,7 @@ func (p *parser) content(at, end int, subs []sub, root *node, depth int) error {
 				continue
 			}
 			if v := subs[i]; v.kind == 0x21 {
-				if err := p.content(v.from, v.to, nil, stack[len(stack)-1], depth+1); err != nil {
+				if err := p.content(v.from, v.to, nil, false, stack[len(stack)-1], depth+1); err != nil {
 					return err
 				}
 			} else {
@@ -381,7 +386,7 @@ func (p *parser) template(at, end int, into *node, depth int) (int, error) {
 			return 0, errBroken
 		}
 	}
-	return from, p.content(def+24, def+24+size, subs, into, depth+1)
+	return from, p.content(def+24, def+24+size, subs, true, into, depth+1)
 }
 
 func entity(name string) string {

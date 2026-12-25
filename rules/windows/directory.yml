@@ -1,0 +1,281 @@
+title: Permissions Of A Key Directory Object Changed
+id: 2a830f26-7b75-54c6-a94f-938c0d9ecaff
+name: win_ad_permissions
+status: experimental
+description: Whoever was added may now control policies, administrators or the whole domain.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1222.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5136
+    AttributeLDAPDisplayName: 'nTSecurityDescriptor'
+  class:
+    ObjectClass: ['groupPolicyContainer', 'organizationalUnit', 'domainDNS', 'trustedDomain', 'pKICertificateTemplate', 'pKIEnrollmentService', 'certificationAuthority', 'dMD', 'msDS-GroupManagedServiceAccount']
+  holder:
+    ObjectDN|contains: ['CN=AdminSDHolder', 'CN=Domain Admins', 'CN=Enterprise Admins', 'CN=Administrators', 'OU=Domain Controllers']
+  condition: selection and (class or holder)
+---
+title: Hidden Way Into An Account Prepared
+id: e10d3b87-02f6-5ca3-9496-14d83fe8819f
+name: win_ad_sensitive_attribute
+status: experimental
+description: One of the few directory settings was changed that let somebody else use the account.
+level: high
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5136
+    AttributeLDAPDisplayName: ['msDS-KeyCredentialLink', 'msDS-AllowedToActOnBehalfOfOtherIdentity', 'msDS-AllowedToDelegateTo', 'sIDHistory', 'altSecurityIdentities', 'scriptPath', 'gPCMachineExtensionNames', 'gPCUserExtensionNames', 'gPCFileSysPath', 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag', 'pKIExtendedKeyUsage', 'msDS-GroupMSAMembership', 'adminCount', 'dSHeuristics', 'msDS-SupportedEncryptionTypes', 'primaryGroupID', 'msTSInitialProgram']
+  machine:
+    SubjectUserName|endswith: '$'
+    AttributeLDAPDisplayName: ['msDS-SupportedEncryptionTypes', 'msDS-KeyCredentialLink', 'adminCount']
+  condition: selection and not machine
+---
+title: Service Name Set On An Account
+id: db76209c-7e5b-53dc-83d4-3f2594faeffd
+name: win_ad_service_name
+status: experimental
+description: Anyone in the domain can then ask for a ticket and try to crack the password of the account.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1558.003
+logsource:
+  product: windows
+  service: security
+detection:
+  directory:
+    EventID: 5136
+    AttributeLDAPDisplayName: 'servicePrincipalName'
+  account:
+    EventID: [4738, 4742]
+    ServicePrincipalNames|contains: '/'
+  machine:
+    SubjectUserName|endswith: '$'
+  anonymous:
+    SubjectUserName: ['ANONYMOUS LOGON', 'SYSTEM']
+  condition: (directory or account) and not machine and not anonymous
+---
+title: Domain Controller, Trust Or Policy Added
+id: 625de553-3f62-52e7-bd11-fd5146a15166
+name: win_ad_critical_object
+status: experimental
+description: A new object of this kind changes how the whole domain works.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1207
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [5137, 5139, 5141]
+    ObjectClass: ['server', 'nTDSDSA', 'nTDSConnection', 'trustedDomain', 'groupPolicyContainer', 'pKICertificateTemplate', 'certificationAuthority', 'msDS-GroupManagedServiceAccount', 'msDS-ManagedServiceAccount', 'serviceConnectionPoint']
+  condition: selection
+---
+title: DNS Entry That Catches Every Name
+id: f0a98c35-6fc5-58e5-afd3-7cd34b8989a7
+name: win_ad_dns_wildcard
+status: experimental
+description: Machines that look for a name that does not exist are now sent to one address.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1557
+logsource:
+  product: windows
+  service: security
+detection:
+  object:
+    EventID: 5137
+    ObjectClass: 'dnsNode'
+    ObjectDN|contains: ['DC=*,', 'DC=wpad,', 'DC=isatap,']
+  condition: object
+---
+title: DNS Record For Every Name Created
+id: 45239786-0d7c-5af4-8f47-8cf7fea9b363
+name: win_dns_wildcard_audit
+status: experimental
+description: A wildcard or proxy discovery record lets one machine receive the traffic of others.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1557
+logsource:
+  product: windows
+  service: dns-server-audit
+detection:
+  record:
+    EventID: 515
+    NAME|startswith: ['*', 'wpad', 'isatap']
+  plugin:
+    EventID: 541
+    Setting|contains: 'plugin'
+  condition: 1 of them
+---
+title: Directory Object Read
+id: 9896f5e1-97f7-5f83-bc56-573640750147
+name: win_ad_mass_read
+status: experimental
+description: Only many at once are interesting.
+level: low
+tags:
+  - attack.discovery
+  - attack.t1069.002
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4662
+    ObjectServer: 'DS'
+    AccessMask: ['0x100', '0x10', '0x20094', '0x20014']
+  machine:
+    SubjectUserName|endswith: '$'
+  condition: selection and not machine
+---
+title: Certificate Requested In Another Name
+id: fa1b1c14-17fb-5cb8-9dab-13d1ff929ed2
+name: win_certificate_name
+status: experimental
+description: The request names the user the certificate should stand for. That can turn into any account.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1649
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4886, 4887]
+  name:
+    Attributes|contains: ['SAN:', 'upn=', 'dns=']
+  subject:
+    Subject|contains: ['CN=Administrator', 'CN=krbtgt']
+  agent:
+    Attributes|contains: ['EnrollmentAgent', 'SubCA']
+  condition: selection and (name or subject or agent)
+---
+title: Certificate Server Settings Changed
+id: 21d03bc6-af80-580e-8aa4-cbb09276be0f
+name: win_certificate_server
+status: experimental
+description: Settings, permissions or templates of the server that vouches for all others were changed.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1649
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [4870, 4873, 4874, 4876, 4882, 4885, 4890, 4891, 4892, 4896, 4899, 4900, 5123, 5124]
+  condition: selection
+---
+title: Owner Or Permissions Of A Directory Object Taken
+id: 32cadea5-fc27-5e01-9cea-da08df3650bd
+name: win_ad_owner_access
+status: experimental
+description: A person used the right to change who owns or controls an object.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1222.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4662
+    AccessMask: ['0x80000', '0x40000', '0xc0000']
+  machine:
+    SubjectUserName|endswith: '$'
+  condition: selection and not machine
+---
+title: Meaning Of A Directory Permission Changed
+id: 168e2877-e31c-5df2-af50-4cc2623e0c5c
+name: win_ad_schema
+status: experimental
+description: Permissions or object types are described differently now, which can hide a back door from administrators.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1222.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: [5136, 5137, 5141]
+    ObjectClass: ['controlAccessRight', 'classSchema', 'attributeSchema', 'displaySpecifier']
+  condition: selection
+---
+title: Group Policy Edited
+id: 1a9121ca-3135-5db4-a711-735c3a406a57
+name: win_gpo_edited
+status: experimental
+description: The policy takes effect on every machine and user it is linked to.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1484.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5136
+    ObjectClass: 'groupPolicyContainer'
+    AttributeLDAPDisplayName: 'versionNumber'
+  link:
+    EventID: 5136
+    AttributeLDAPDisplayName: ['gPLink', 'gPOptions']
+  condition: 1 of them
+---
+title: Certificate Requested
+id: cef7ec1b-5854-59a5-943b-e7ce7fce4fcb
+name: win_certificate_request
+status: experimental
+description: Normal in networks with their own certificate server.
+level: informational
+tags:
+  - attack.credential_access
+  - attack.t1649
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4886
+  condition: selection
+---
+title: DNS Server Logging Or Protection Changed
+id: 2fe69916-df4e-532e-93a5-6ae0d254d60f
+name: win_dns_server_setting
+status: experimental
+description: A setting for logging, signed answers or blocked names is different now.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1562.002
+logsource:
+  product: windows
+  service: dns-server-audit
+detection:
+  selection:
+    EventID: 541
+    Setting|contains: ['EventLogLevel', 'LogLevel', 'DnsSec', 'QueryBlockList', 'PluginDll', 'Diagnostics', 'CacheLocking', 'SocketPool']
+  condition: selection

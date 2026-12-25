@@ -1,0 +1,193 @@
+title: Password Database Saved To A File
+id: 64e2ccb8-3e7c-51d8-b8be-3e7860fe9bab
+name: win_registry_dump
+status: experimental
+description: The registry parts with password hashes were copied. They can be cracked elsewhere.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1003.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  reg:
+    CommandLine|re: '(?i)\breg(\.exe)?"?\s+(save|export)\s+"?(hklm|hkey_local_machine)\\(sam|security|system)\b'
+  ntds:
+    CommandLine|re: '(?i)ntdsutil.*(ifm|activate)|ntds\.dit|esentutl.*/(y|vss).*(sam|ntds|system)'
+  condition: 1 of them
+---
+title: System Rights Taken Through A Pipe
+id: 5e040e1d-ceb1-5f77-902d-35a907b34efb
+name: win_pipe_elevation
+status: experimental
+description: A service writes into a pipe so that its creator can borrow the rights of the system.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.t1134.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    CommandLine|re: '(?i)(echo\s.*>\s*\\\\\.\\pipe\\|rundll32.*\\\\\.\\pipe\\)'
+  condition: selection
+---
+title: Command Deletes Or Stops The Logs
+id: 90a61427-90ab-5509-817f-cbc135599d03
+name: win_logs_cleared_command
+status: experimental
+description: Event logs, auditing or the change journal are cleared or switched off.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1070.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    CommandLine|re: '(?i)(wevtutil(\.exe)?"?\s+(cl|clear-log|sl\s.*/e:false)|Clear-EventLog|Remove-EventLog|auditpol(\.exe)?"?\s+/(clear|remove|set\s.*disable)|fsutil(\.exe)?"?\s+usn\s+deletejournal|Limit-EventLog)'
+  condition: selection
+---
+title: Windows Tool Used To Download A File
+id: 9b8a4290-bf3f-503c-ac57-174ed7150f1a
+name: win_builtin_download
+status: experimental
+description: Tools that are part of Windows fetch a file, which avoids suspicion.
+level: high
+tags:
+  - attack.command_and_control
+  - attack.t1105
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  tool:
+    CommandLine|re: '(?i)(certutil.*(urlcache|verifyctl).*http|bitsadmin.*/transfer.*http|desktopimgdownldr.*http|mpcmdrun.*-downloadfile|expand(\.exe)?\s+\\\\|ieexec.*http|hh(\.exe)?"?\s+https?:|esentutl.*\\\\.*/d)'
+  curl:
+    Image|endswith: ['\curl.exe', '\wget.exe']
+    CommandLine|re: '(?i)https?://\d{1,3}(\.\d{1,3}){3}'
+  condition: 1 of them
+---
+title: Code Run By A Tool That Bypasses Program Control
+id: 9ea27e0a-c4b3-59f7-9034-e57e50f4c56f
+name: win_code_by_developer_tool
+status: experimental
+description: Developer and setup tools that Windows trusts can run any code they are given.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1127
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  build:
+    Image|endswith: ['\msbuild.exe', '\installutil.exe', '\regasm.exe', '\regsvcs.exe', '\csi.exe', '\cdb.exe', '\dnx.exe', '\rcsi.exe', '\wmic.exe', '\cmstp.exe', '\odbcconf.exe', '\presentationhost.exe', '\msxsl.exe', '\mavinject.exe', '\xwizard.exe']
+    ParentImage|endswith: ['\cmd.exe', '\powershell.exe', '\pwsh.exe', '\wscript.exe', '\cscript.exe', '\mshta.exe', '\winword.exe', '\excel.exe', '\rundll32.exe', '\wmiprvse.exe']
+  wmic:
+    Image|endswith: '\wmic.exe'
+  wmic_bad:
+    CommandLine|re: '(?i)(process\s+(call\s+)?.*create|/format:|shadowcopy|/node:)'
+  condition: build and (not wmic or wmic_bad)
+---
+title: Script Host Runs Code From The Internet Or A User Folder
+id: 848d7d4f-396b-5bac-87b7-83fb2f08aacc
+name: win_script_from_web
+status: experimental
+description: A program for scripts and web pages was given an address or a file that any user can place.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1218.005
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  web:
+    Image|endswith: ['\mshta.exe', '\wscript.exe', '\cscript.exe', '\rundll32.exe', '\regsvr32.exe']
+    CommandLine|re: '(?i)(https?://|\\\\\d{1,3}\.|RunHTMLApplication|ShellExec_RunDLL)'
+  folder:
+    Image|endswith: ['\mshta.exe', '\wscript.exe', '\cscript.exe']
+    CommandLine|contains: ['\AppData\Local\Temp\', '\Users\Public\', '\Downloads\', '\ProgramData\', '\Windows\Temp\']
+  library:
+    Image|endswith: ['\rundll32.exe', '\regsvr32.exe']
+    CommandLine|contains: ['\AppData\Local\Temp\', '\Users\Public\', '\Downloads\', '\Windows\Temp\', '\Desktop\']
+  condition: 1 of them
+---
+title: Port Forwarding Set Up
+id: e8b5d30a-a7dc-5ca3-a0c6-4b27240a5da8
+name: win_port_forward
+status: experimental
+description: This machine passes connections on to others, which opens a way into the inner network.
+level: high
+tags:
+  - attack.command_and_control
+  - attack.t1090.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  netsh:
+    CommandLine|re: '(?i)netsh.*portproxy.*add'
+  ssh:
+    Image|endswith: ['\ssh.exe', '\plink.exe', '\putty.exe']
+    CommandLine|re: '\s-(R|D|L)\s*\S+'
+  condition: 1 of them
+---
+title: Command Opens Or Disables The Firewall
+id: 45f577b4-fbcc-55ea-a3e6-b5d3e9039a0d
+name: win_firewall_command
+status: experimental
+description: A command lets a program or port through, or switches the firewall off.
+level: medium
+tags:
+  - attack.defense_evasion
+  - attack.t1562.004
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    CommandLine|re: '(?i)netsh.*(advfirewall|firewall).*(add|set|delete|off|disable)'
+  condition: selection
+---
+title: Account Or Group Changed By Command
+id: 86e187a3-3d49-5f23-9eef-4f5dc96d7a41
+name: win_account_command
+status: experimental
+description: A command creates an account, sets a password or adds a member to a group.
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1136.001
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection:
+    CommandLine|re: '(?i)\bnet1?(\.exe)?"?\s+(user|localgroup|group)\s.*\s/(add|active|delete)'
+  password:
+    CommandLine|re: '(?i)\bnet1?(\.exe)?"?\s+user\s+[^\s/]+\s+[^\s/]+\s*(/domain)?\s*$'
+  condition: 1 of them
+---
+title: Remote Desktop Session Taken Over
+id: a2e15557-6df3-591f-bb5e-f8c1db62637b
+name: win_session_takeover
+status: experimental
+description: The command connects to the session of another user, without a password when run by the system.
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1563.002
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  tscon:
+    CommandLine|re: '(?i)tscon(\.exe)?"?\s+\d+\s+/dest'
+  shadow:
+    CommandLine|re: '(?i)mstsc.*/shadow:\d+.*(control|noConsentPrompt)'
+  condition: 1 of them
