@@ -1,0 +1,138 @@
+title: Login Page Used
+id: 7d9d8237-5d81-5f95-84e0-f9efa849eea4
+name: web_login_try
+status: stable
+description: Building block for the correlation below.
+level: informational
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: POST
+    cs-uri-stem|endswith:
+      - /wp-login.php
+      - /xmlrpc.php
+      - /login
+      - /login/
+      - /login.php
+      - /signin
+      - /sign-in
+      - /admin
+      - /admin/
+      - /admin.php
+      - /admin/index.php
+      - /administrator/index.php
+      - /auth/token
+      - /user/login
+      - /giris
+  condition: selection
+---
+title: Password Guessing On A Web Login
+id: 0acc5635-7b72-5729-ab9a-f28e8b762810
+name: web_login_guessing
+status: stable
+description: One address sends the login form again and again. The web log does not say whether it got in.
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - web_login_try
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    gte: 30
+falsepositives:
+  - An office whose staff all share one address
+---
+title: Application Login Failed
+id: 2c31611d-d045-5f7c-9e5e-82a9c5936a98
+name: app_login_failed
+status: stable
+description: Building block for the correlations below.
+level: low
+logsource:
+  product: app
+  service: auth
+detection:
+  selection:
+    action: login
+    outcome: failure
+  condition: selection
+---
+title: Application Login Succeeded
+id: 30d56f4e-da51-5eff-a1f2-f73b1d459842
+name: app_login_success
+status: stable
+description: Building block for the correlation below.
+level: informational
+logsource:
+  product: app
+  service: auth
+detection:
+  selection:
+    action: login
+    outcome: success
+  condition: selection
+---
+title: Brute Force Against An Application
+id: 13896ab7-77de-5098-bfba-bb0b541f4c3f
+name: app_bruteforce
+status: stable
+description: Many failed logins to a website or admin panel from one address.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - app_login_failed
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    gte: 10
+---
+title: One Application Account Attacked From Many Addresses
+id: 8d275c6a-2750-5e51-a242-9c806c69b89b
+name: app_account_attacked
+status: stable
+description: Several addresses try passwords for the same account, so that no single one stands out.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.004
+correlation:
+  type: value_count
+  rules:
+    - app_login_failed
+  group-by:
+    - user
+  timespan: 10m
+  condition:
+    field: src_ip
+    gte: 8
+---
+title: Application Login After Brute Force
+id: ab117649-4b01-57a0-ade2-92699f0cf66a
+name: app_bruteforce_success
+status: stable
+description: An address that was guessing passwords has logged in. Treat the account as compromised.
+level: critical
+tags:
+  - attack.initial_access
+  - attack.t1078
+  - attack.credential_access
+  - attack.t1110
+correlation:
+  type: temporal_ordered
+  rules:
+    - app_bruteforce
+    - app_login_success
+  group-by:
+    - src_ip
+  timespan: 30m

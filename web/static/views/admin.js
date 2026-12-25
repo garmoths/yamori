@@ -1,12 +1,14 @@
 import { t } from '../i18n.js';
 import { h, svg, fill, api, ago, stamp, count, toast } from '../lib.js';
-import { problem, loading, empty, page, panel, button, icon, dialog, ask, copyButton, field, avatar } from '../ui.js';
+import { problem, loading, empty, page, panel, button, icon, dialog, ask, field, avatar } from '../ui.js';
+import { snippet } from './connect.js';
 
 const table = (heads, rows) => h('div', { class: 'scroll' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, heads.map((x) => h('th', {}, t(x))))), h('tbody', {}, rows)));
 const guard = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); } catch (x) { toast(t('Not saved'), x.message); } };
 
 // Each kind of source knows how the agent reads it on the machine.
 const KINDS = {
+  auto: ['Linux server', 'Finds the system log, web server and audit logs by itself.'],
   journal: ['Linux system journal', 'Logins, sudo, services. Works on any system with systemd.', '-journal'],
   nginx: ['nginx web server', 'Access log in the usual combined format.', '-format nginx /var/log/nginx/access.log'],
   auditd: ['Linux auditing', 'Every program that is started, if auditd is set up.', '-format auditd /var/log/audit/audit.log'],
@@ -40,27 +42,45 @@ WantedBy=multi-user.target
 }
 
 function addSource(done) {
-  let kind = 'journal', timer;
+  let kind = 'auto', timer;
   const body = h('div'), msg = h('div');
   const box = dialog(t('Add a log source'), body, { wide: true, onclose: () => { clearInterval(timer); done(); } });
   const name = h('input', { class: 'field', required: true, placeholder: 'web-1', pattern: '[A-Za-z0-9._\\-]{1,64}' });
   const steps = (n) => h('ol', { class: 'wizard' }, ['Choose', 'Install', 'Receive'].map((x, i) => h('li', { 'aria-current': i === n ? 'step' : null, class: i < n ? 'past' : null }, t(x))));
   const choose = () => fill(body, steps(0), h('form', { class: 'form', onsubmit: async (e) => {
     e.preventDefault();
-    try { install((await api('/tokens', { method: 'POST', body: { name: name.value } })).token); } catch (x) { fill(msg, problem(x)); }
-  } }, field(t('Name of the machine'), name, t('Alerts show this name when a log line does not name its machine.')),
-    h('fieldset', { class: 'choices' }, h('legend', {}, t('What should it send?')), Object.entries(KINDS).map(([k, [title, text]]) => h('label', {}, h('input', { type: 'radio', name: 'kind', value: k, checked: k === kind, onchange: () => { kind = k; } }), h('span', {}, h('strong', {}, t(title)), h('small', {}, t(text)))))),
-    msg, h('div', { class: 'actions' }, h('button', { class: 'btn primary' }, t('Continue')))));
+    try { if (kind === 'auto') await invite(); else install((await api('/tokens', { method: 'POST', body: { name: name.value } })).token); } catch (x) { fill(msg, problem(x)); }
+  } }, h('fieldset', { class: 'choices' }, h('legend', {}, t('What should it send?')), Object.entries(KINDS).map(([k, [title, text]]) => h('label', {}, h('input', { type: 'radio', name: 'kind', value: k, checked: k === kind, onchange: () => { kind = k; ask1(); } }), h('span', {}, h('strong', {}, t(title)), h('small', {}, t(text)))))),
+    more, msg, h('div', { class: 'actions' }, h('button', { class: 'btn primary' }, t('Continue')))));
+  const machines = h('input', { class: 'field', type: 'number', min: 1, max: 100, value: 1, required: true }), more = h('div');
+  const ask1 = () => fill(more, kind === 'auto' ? field(t('How many machines?'), machines, t('One command works for all of them.')) : field(t('Name of the machine'), name, t('Alerts show this name when a log line does not name its machine.')));
+  // The machine gets its token by itself, in exchange for a code that expires.
+  const invite = async () => {
+    const before = new Set((await api('/tokens')).tokens.map((x) => x.id));
+    const { code, pin } = await api('/invites', { method: 'POST', body: { machines: Number(machines.value) } }), address = location.origin;
+    const cmd = pin ? `curl -fsSk --pinnedpubkey '${pin}' ${address}/install.sh | sudo sh -s -- ${address} ${code} '${pin}'` : `curl -fsS ${address}/install.sh | sudo sh -s -- ${address} ${code}`;
+    const wait = h('p', { class: 'waiting', role: 'status' }, h('i', { class: 'dot dot-open' }), t('Waiting for the machines'));
+    fill(body, steps(1), h('p', {}, t('Run this on the machine. It works for one hour.')),
+      ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) && h('p', { class: 'warn' }, t('This address only works on this computer. Other machines need the https address of the server.')),
+      snippet(t('One command'), cmd, t('It downloads the program from this server, checks the key of the server and starts the service.')), wait, h('div', { class: 'actions' }, button(t('Done'), { onclick: () => box.close() })));
+    timer = setInterval(async () => {
+      const { tokens } = await api('/tokens').catch(() => ({ tokens: [] })), sending = tokens.filter((x) => !before.has(x.id) && x.last_event);
+      if (!sending.length) return;
+      if (sending.length >= Number(machines.value)) clearInterval(timer);
+      body.querySelector('.wizard').replaceWith(steps(3));
+      fill(wait, icon('check'), t('Logs are arriving.'), ' ', sending.map((x) => x.name).join(', '));
+      wait.classList.add('ok');
+    }, 2000);
+  };
   const install = (token) => {
     const args = KINDS[kind][2], address = location.origin, local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
-    const block = (title, text, hint) => h('div', { class: 'snippet' }, h('header', {}, h('h3', {}, title), copyButton(text)), hint && h('p', { class: 'dim' }, hint), h('pre', { class: 'mono' }, text));
     const wait = h('p', { class: 'waiting', role: 'status' }, h('i', { class: 'dot dot-open' }), t('Waiting for the first log line'));
     fill(body, steps(1), h('p', {}, t('Run these on the machine. The token is shown only now.')),
       local && h('p', { class: 'warn' }, t('This address only works on this computer. Other machines need the https address of the server.')),
-      block(t('1. Store the token'), `sudo install -d -m 700 /etc/nazar\nsudo tee /etc/nazar/token >/dev/null <<'END'\n${token}\nEND\nsudo chmod 600 /etc/nazar/token`),
-      block(t('2. Create the service'), `sudo tee /etc/systemd/system/nazar-agent.service >/dev/null <<'END'\n${unit(address, args)}END`, t('Copy the nazar program to /usr/local/bin first.')),
-      block(t('3. Start it'), 'sudo systemctl daemon-reload\nsudo systemctl enable --now nazar-agent'),
-      kind === 'json' && block(t('Or send events yourself'), `curl -H "Authorization: Bearer $(cat token)" --data-binary @app.json "${address}/api/v1/ingest?format=json"`), wait,
+      snippet(t('1. Store the token'), `sudo install -d -m 700 /etc/nazar\nsudo tee /etc/nazar/token >/dev/null <<'END'\n${token}\nEND\nsudo chmod 600 /etc/nazar/token`),
+      snippet(t('2. Create the service'), `sudo tee /etc/systemd/system/nazar-agent.service >/dev/null <<'END'\n${unit(address, args)}END`, t('Copy the nazar program to /usr/local/bin first.')),
+      snippet(t('3. Start it'), 'sudo systemctl daemon-reload\nsudo systemctl enable --now nazar-agent'),
+      kind === 'json' && snippet(t('Or send events yourself'), `curl -H "Authorization: Bearer $(cat token)" --data-binary @app.json "${address}/api/v1/ingest?format=json"`), wait,
       h('div', { class: 'actions' }, button(t('Done'), { onclick: () => box.close() })));
     timer = setInterval(async () => {
       const { tokens } = await api('/tokens').catch(() => ({ tokens: [] }));
@@ -72,7 +92,7 @@ function addSource(done) {
       wait.classList.add('ok');
     }, 2000);
   };
-  choose(); name.focus();
+  choose(); ask1();
 }
 
 // Devices that cannot run the agent and send syslog over the network.
@@ -130,7 +150,7 @@ export function users({ user }) {
   return { el: [page(t('Users'), t('Who can sign in and what they may do.'), button(t('Add user'), { class: 'primary', onclick: add }, 'plus')), box] };
 }
 
-const ACTIONS = { login: 'signed in', 'login.failed': 'failed to sign in', logout: 'signed out', 'alert.update': 'worked on alert', 'alert.triage': 'worked on alert', 'mute.create': 'muted', 'mute.delete': 'ended mute', 'rule.create': 'created rule', 'rule.update': 'changed rule', 'rule.delete': 'deleted rule', 'rule.enable': 'switched on rule', 'rule.disable': 'switched off rule', 'token.create': 'added source', 'token.revoke': 'revoked source', 'user.create': 'added user', 'user.update': 'changed user', 'search.save': 'saved search', 'search.delete': 'deleted search', 'list.save': 'updated threat list', 'list.delete': 'deleted threat list', 'settings.change': 'changed settings', 'mfa.enable': 'turned on two-step login', 'mfa.disable': 'turned off two-step login', 'mfa.reset': 'reset two-step login', 'password.change': 'changed the password' };
+const ACTIONS = { login: 'signed in', 'login.failed': 'failed to sign in', logout: 'signed out', 'alert.update': 'worked on alert', 'alert.triage': 'worked on alert', 'mute.create': 'muted', 'mute.delete': 'ended mute', 'rule.create': 'created rule', 'rule.update': 'changed rule', 'rule.delete': 'deleted rule', 'rule.enable': 'switched on rule', 'rule.disable': 'switched off rule', 'token.create': 'added source', 'invite.create': 'created a join code for', 'key.create': 'created key', 'key.delete': 'deleted key', 'token.revoke': 'revoked source', 'user.create': 'added user', 'user.update': 'changed user', 'search.save': 'saved search', 'search.delete': 'deleted search', 'list.save': 'updated threat list', 'list.delete': 'deleted threat list', 'settings.change': 'changed settings', 'mfa.enable': 'turned on two-step login', 'mfa.disable': 'turned off two-step login', 'mfa.reset': 'reset two-step login', 'password.change': 'changed the password' };
 
 export function audit() {
   const box = h('div', {}, loading());

@@ -54,5 +54,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) error {
 	if err := s.store.Audit(r.Context(), in.Name, "user.create", in.Name, "admin, first setup", ip); err != nil {
 		return err
 	}
+	if s.cfg.OnSetup != nil {
+		s.cfg.OnSetup()
+	}
 	return reply(w, http.StatusCreated, struct{}{})
 }

@@ -23,6 +23,7 @@ const journalFields = "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_HOSTNAME,_EXE,_COMM,_
 type Journal struct {
 	Shipper
 	Command func(ctx context.Context, args ...string) *exec.Cmd // nil for the real journalctl
+	Since   time.Time                                           // where a new journal begins, now if zero
 
 	cursor string
 	since  int64 // where to begin while there is no cursor, in Unix seconds
@@ -41,6 +42,9 @@ func (j *Journal) Run(ctx context.Context) error {
 	} else {
 		// Saved before anything is read, so that nothing between now and the first batch is lost.
 		j.stream, j.offset, j.cursor, j.since = newStream(), 0, "", time.Now().Unix()
+		if !j.Since.IsZero() {
+			j.since = j.Since.Unix()
+		}
 		if err := j.remember(); err != nil {
 			return err
 		}

@@ -1,4 +1,5 @@
-// Package ship follows log files or the systemd journal and delivers them to a Nazar server.
+// Package ship follows log files or the systemd journal and delivers them to a Nazar server
+// or, without one, to a function.
 package ship
 
 import (
@@ -30,10 +31,14 @@ const (
 // batch, so a crash or outage repeats lines instead of losing them. Every request names the
 // file and the byte offset, which lets the server recognize and skip the repeats.
 type Shipper struct {
-	Path, StateFile string
+	Path, StateFile string // without a StateFile nothing is remembered
 	URL, Token      string // URL includes the format parameter
 	Client          *http.Client
 	Poll            time.Duration
+
+	Sink  func([]byte) // receives the batches instead of a server
+	Idle  func()       // called when everything that exists has been delivered
+	Start int64        // where to begin in the first file
 
 	file   *os.File
 	offset int64
@@ -69,7 +74,13 @@ func (s *Shipper) Run(ctx context.Context) error {
 			return err
 		}
 		if progress {
+			if ctx.Err() != nil {
+				return nil
+			}
 			continue
+		}
+		if s.Idle != nil {
+			s.Idle()
 		}
 		select {
 		case <-ctx.Done():
@@ -93,6 +104,7 @@ func (s *Shipper) step(ctx context.Context) (bool, error) {
 			if err := s.begin(); err != nil {
 				return false, err
 			}
+			s.offset, s.Start = s.Start, 0
 		}
 	}
 	info, err := s.file.Stat()
@@ -130,6 +142,9 @@ func (s *Shipper) step(ctx context.Context) (bool, error) {
 		}
 		s.file.Close()
 		s.file, s.offset = nil, 0
+		if s.StateFile == "" {
+			return true, nil
+		}
 		return true, os.Remove(s.StateFile)
 	}
 	return false, nil
@@ -159,6 +174,10 @@ var errRejected = errors.New("server rejected the token")
 
 // send retries until the batch is accepted.
 func (s *Shipper) send(ctx context.Context, batch []byte) error {
+	if s.Sink != nil {
+		s.Sink(batch)
+		return nil
+	}
 	var body bytes.Buffer
 	gz := gzip.NewWriter(&body)
 	gz.Write(batch)
@@ -233,11 +252,17 @@ func (s *Shipper) save() error {
 }
 
 func load(path string) (st state, ok bool) {
+	if path == "" {
+		return st, false
+	}
 	b, err := os.ReadFile(path)
 	return st, err == nil && json.Unmarshal(b, &st) == nil && st.Offset >= 0 && st.Stream != ""
 }
 
 func store(path string, st state) error {
+	if path == "" {
+		return nil
+	}
 	b, err := json.Marshal(st)
 	if err != nil {
 		return err

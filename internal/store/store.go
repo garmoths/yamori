@@ -121,6 +121,21 @@ CREATE TABLE IF NOT EXISTS tokens (
 	silent INTEGER NOT NULL DEFAULT 0,
 	last_event INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS api_keys (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL,
+	hash TEXT NOT NULL UNIQUE,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	role TEXT NOT NULL CHECK (role IN ('status','viewer','analyst')),
+	created INTEGER NOT NULL,
+	expires INTEGER NOT NULL,
+	last_used INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS invites (
+	hash TEXT PRIMARY KEY,
+	expires INTEGER NOT NULL,
+	uses INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
 	seq INTEGER PRIMARY KEY,
 	ts INTEGER NOT NULL,
@@ -431,6 +446,25 @@ type AlertQuery struct {
 }
 
 // Alerts lists alerts, newest first.
+// OpenAlerts counts the alerts nobody has closed yet, by level.
+func (s *Store) OpenAlerts(ctx context.Context) (map[string]int, error) {
+	rows, err := s.r.QueryContext(ctx, "SELECT level, count(*) FROM alerts WHERE status IN ('open','investigating') GROUP BY level")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var level string
+		var n int
+		if err := rows.Scan(&level, &n); err != nil {
+			return nil, err
+		}
+		out[level] = n
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Alerts(ctx context.Context, q AlertQuery) ([]StoredAlert, error) {
 	where, args := []string{"1"}, []any{}
 	add := func(cond string, a ...any) { where, args = append(where, cond), append(args, a...) }

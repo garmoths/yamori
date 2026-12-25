@@ -42,6 +42,9 @@ type Config struct {
 	Forward        func([]detect.Alert)
 	WebDir         string // serves the interface from disk, for development
 	SetupCode      string // allows creating the first administrator
+	OnSetup        func() // runs once the first administrator exists
+	Pin            string // public key of a certificate that no browser knows, for agents to check
+	Downloads      string // directory with nazar programs for other systems
 }
 
 type Server struct {
@@ -58,6 +61,7 @@ type Server struct {
 	listMu               sync.Mutex
 	listVersion          string
 	requireMFA           atomic.Bool
+	frames               atomic.Pointer[string] // sites that may show the widget
 	hook                 atomic.Pointer[webhook]
 	syslog               *receive.Receiver // nil when not listening
 	life                 context.Context   // ends with Shutdown
@@ -84,29 +88,43 @@ func New(cfg Config, st *store.Store) *Server {
 	mux.HandleFunc("POST /api/v1/heartbeat", wrap(s.heartbeat))
 	mux.HandleFunc("GET /api/v1/setup", wrap(s.setupState))
 	mux.HandleFunc("POST /api/v1/setup", wrap(s.setup))
+	mux.HandleFunc("POST /api/v1/join", wrap(s.join))
+	mux.HandleFunc("GET /install.sh", s.installScript)
+	mux.HandleFunc("GET /download/{name}", wrap(s.download))
 
 	route := func(pattern string, need auth.Role, h func(http.ResponseWriter, *http.Request, store.User) error) {
 		mux.HandleFunc(pattern, wrap(func(w http.ResponseWriter, r *http.Request) error {
-			u, err := s.session(r)
+			u, err := s.who(r)
 			if err != nil {
 				return err
 			}
-			if auth.ParseRole(u.Role) < need {
+			least := need
+			if need == noKeys {
+				if least = auth.Viewer; u.Key != "" {
+					return fail(http.StatusForbidden, "sign in with a password for this")
+				}
+			}
+			if roleOf(u) < least {
 				return fail(http.StatusForbidden, "your role does not allow this")
 			}
 			// Until two-step login is set up, only the account itself can be reached.
-			if s.requireMFA.Load() && !u.MFA && !strings.HasPrefix(r.URL.Path, "/api/v1/me") && r.URL.Path != "/api/v1/logout" {
+			if s.requireMFA.Load() && !u.MFA && u.Key == "" && !strings.HasPrefix(r.URL.Path, "/api/v1/me") && r.URL.Path != "/api/v1/logout" {
 				return reply(w, http.StatusForbidden, map[string]any{"error": "two-step login is required here, set it up first", "enroll": true})
 			}
 			return h(w, r, u)
 		}))
 	}
-	route("POST /api/v1/logout", auth.Viewer, s.logout)
-	route("GET /api/v1/me", auth.Viewer, s.me)
-	route("POST /api/v1/me/password", auth.Viewer, s.changePassword)
-	route("POST /api/v1/me/mfa/new", auth.Viewer, s.newMFA)
-	route("POST /api/v1/me/mfa", auth.Viewer, s.enableMFA)
-	route("DELETE /api/v1/me/mfa", auth.Viewer, s.disableMFA)
+	route("POST /api/v1/logout", noKeys, s.logout)
+	route("GET /api/v1/me", auth.Status, s.me)
+	route("GET /api/v1/status", auth.Status, s.status)
+	route("GET /api/v1/keys", noKeys, s.keys)
+	route("POST /api/v1/keys", noKeys, s.addKey)
+	route("DELETE /api/v1/keys/{id}", noKeys, s.deleteKey)
+	route("DELETE /api/v1/key", auth.Status, s.dropKey)
+	route("POST /api/v1/me/password", noKeys, s.changePassword)
+	route("POST /api/v1/me/mfa/new", noKeys, s.newMFA)
+	route("POST /api/v1/me/mfa", noKeys, s.enableMFA)
+	route("DELETE /api/v1/me/mfa", noKeys, s.disableMFA)
 	route("GET /api/v1/stats", auth.Viewer, s.stats)
 	route("GET /api/v1/events", auth.Viewer, s.events)
 	route("GET /api/v1/alerts", auth.Viewer, s.alerts)
@@ -143,6 +161,7 @@ func New(cfg Config, st *store.Store) *Server {
 	route("GET /api/v1/syslog", auth.Admin, s.syslogStatus)
 	route("POST /api/v1/tokens", auth.Admin, s.addToken)
 	route("DELETE /api/v1/tokens/{id}", auth.Admin, s.revokeToken)
+	route("POST /api/v1/invites", auth.Admin, s.addInvite)
 	route("GET /api/v1/users", auth.Admin, s.users)
 	route("POST /api/v1/users", auth.Admin, s.addUser)
 	route("PUT /api/v1/users/{id}", auth.Admin, s.updateUser)
@@ -150,7 +169,7 @@ func New(cfg Config, st *store.Store) *Server {
 
 	// Rejects cross-site state changes using Sec-Fetch-Site and Origin; together with
 	// SameSite=Strict cookies this covers CSRF without tokens.
-	s.handler = headers(http.NewCrossOriginProtection().Handler(mux), cfg.SecureCookies)
+	s.handler = s.headers(http.NewCrossOriginProtection().Handler(mux), cfg.SecureCookies)
 	return s
 }
 
@@ -177,10 +196,10 @@ func (s *Server) Shutdown() {
 	s.hub.close()
 }
 
-func headers(next http.Handler, secure bool) http.Handler {
+func (s *Server) headers(next http.Handler, secure bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; frame-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors "+s.mayFrame(r))
 		h.Set("X-Content-Type-Options", "nosniff")
 		if secure {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
@@ -302,6 +321,14 @@ func (s *Server) session(r *http.Request) (store.User, error) {
 		return u, fail(http.StatusUnauthorized, "sign in required")
 	}
 	return u, err
+}
+
+// who accepts an API key instead of a session.
+func (s *Server) who(r *http.Request) (store.User, error) {
+	if h := r.Header.Get("Authorization"); h != "" {
+		return s.keyUser(r, h)
+	}
+	return s.session(r)
 }
 
 func (s *Server) setCookie(w http.ResponseWriter, value string, maxAge int) {

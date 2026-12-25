@@ -549,3 +549,18 @@ func compileDoc(doc *yaml.Node) (*Rule, *Correlation, error) {
 	r, err := compile(&raw)
 	return r, nil, err
 }
+
+// Description returns what a rule or correlation says about itself.
+func (e *Engine) Description(id string) string {
+	for _, r := range e.Rules {
+		if r.ID == id {
+			return r.Description
+		}
+	}
+	for _, c := range e.Correlations {
+		if c.ID == id {
+			return c.Description
+		}
+	}
+	return ""
+}

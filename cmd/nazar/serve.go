@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"nazar/internal/pipeline"
 	"nazar/internal/receive"
 	"nazar/internal/ruleset"
+	"nazar/internal/selfcert"
 	"nazar/internal/simulate"
 	"nazar/internal/store"
 )
@@ -38,9 +40,13 @@ type options struct {
 	syslog, syslogTLS, syslogAllow        string
 	retention, alertRetention             time.Duration
 	queue                                 int
-	secure                                bool
+	secure, ownCert                       bool
+	downloads                             string
 	after                                 func(context.Context, *pipeline.Pipeline) // runs once listening
 }
+
+// setupFile holds the setup code while there are no users.
+const setupFile = "setup-code"
 
 func serve(args []string) error {
 	var o options
@@ -51,6 +57,8 @@ func serve(args []string) error {
 	f.StringVar(&o.extraRules, "extra-rules", "", extraHelp)
 	f.StringVar(&o.cert, "tls-cert", "", "TLS certificate file")
 	f.StringVar(&o.key, "tls-key", "", "TLS key file")
+	f.BoolVar(&o.ownCert, "tls-auto", false, "make a certificate; agents and terminals recognize it by its key, browsers warn once")
+	f.StringVar(&o.downloads, "downloads", "", "directory with programs for other systems, such as nazar-linux-arm64, for machines that join (default: downloads below -data)")
 	f.StringVar(&o.proxies, "trusted-proxies", "", "comma separated CIDRs whose X-Forwarded-For is trusted")
 	f.BoolVar(&o.secure, "secure-cookies", false, "set when a proxy terminates TLS")
 	f.StringVar(&o.webhookFile, "webhook-file", "", "file holding a Slack, Mattermost or Discord webhook address for new alerts")
@@ -69,8 +77,29 @@ func serve(args []string) error {
 }
 
 func listen(o options) error {
-	cfg := api.Config{SecureCookies: o.secure || o.cert != "", WebDir: o.webDir}
+	ctx, stop := untilStopped()
+	defer stop()
+	return listenUntil(ctx, o)
+}
+
+func listenUntil(ctx context.Context, o options) error {
+	if o.downloads == "" {
+		o.downloads = filepath.Join(o.data, "downloads")
+	}
+	cfg := api.Config{SecureCookies: o.secure || o.cert != "" || o.ownCert, WebDir: o.webDir, Downloads: o.downloads}
 	var err error
+	var own *selfcert.Keeper
+	if o.ownCert {
+		if o.cert != "" {
+			return errors.New("use either -tls-auto or -tls-cert")
+		}
+		if own, err = selfcert.Open(o.data); err != nil {
+			return err
+		}
+		if cfg.Pin, err = own.Pin(); err != nil {
+			return err
+		}
+	}
 	if cfg.TrustedProxies, err = prefixes(o.proxies); err != nil {
 		return err
 	}
@@ -81,7 +110,7 @@ func listen(o options) error {
 	if host, _, err := net.SplitHostPort(o.addr); err != nil {
 		return err
 	} else if ip, err := netip.ParseAddr(host); !cfg.SecureCookies && host != "localhost" && (err != nil || !ip.IsLoopback()) {
-		return errors.New("refusing to listen beyond this machine without TLS: use -tls-cert and -tls-key, or -secure-cookies behind a TLS proxy")
+		return errors.New("refusing to listen beyond this machine without TLS: use -tls-auto, or -tls-cert and -tls-key, or -secure-cookies behind a TLS proxy")
 	}
 	var hook *notify.Webhook
 	if o.webhookFile != "" {
@@ -107,6 +136,12 @@ func listen(o options) error {
 		return err
 	} else if !has {
 		cfg.SetupCode = auth.SetupCode()
+		file := filepath.Join(o.data, setupFile) // for "nazar install", which runs as root
+		if err := os.WriteFile(file, []byte(cfg.SetupCode), 0o600); err != nil {
+			return err
+		}
+		cfg.OnSetup = func() { os.Remove(file) }
+		defer os.Remove(file)
 	}
 
 	srv := api.New(cfg, st)
@@ -126,7 +161,7 @@ func listen(o options) error {
 		slog.Info("receiving syslog", "addrs", r.Addrs())
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go reload(ctx, manager)
 	go retain(ctx, st, o.retention, o.alertRetention)
@@ -145,7 +180,10 @@ func listen(o options) error {
 	}
 	failed := make(chan error, 1)
 	go func() {
-		if o.cert != "" {
+		if own != nil {
+			hs.TLSConfig = &tls.Config{GetCertificate: own.Certificate, MinVersion: tls.VersionTLS12}
+			failed <- hs.ServeTLS(ln, "", "")
+		} else if o.cert != "" {
 			failed <- hs.ServeTLS(ln, o.cert, o.key)
 		} else {
 			failed <- hs.Serve(ln)
@@ -166,6 +204,9 @@ func listen(o options) error {
 		fmt.Printf("\nNo users yet. Open Nazar in a browser and create the first administrator with this setup code: %s\n\n", cfg.SetupCode)
 	}
 	slog.Info("listening", "addr", ln.Addr().String(), "rules", len(engine.Rules), "correlations", len(engine.Correlations))
+	if cfg.Pin != "" {
+		slog.Info("own certificate", "key", cfg.Pin)
+	}
 	if o.after != nil {
 		go o.after(ctx, pipe)
 	}

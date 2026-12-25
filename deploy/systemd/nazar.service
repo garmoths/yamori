@@ -1,17 +1,18 @@
-# sudo cp nazar /usr/local/bin/ && sudo cp nazar.service /etc/systemd/system/
-# Put the certificate and key in /etc/nazar, then: sudo systemctl enable --now nazar
-# The one-time setup code is in the log: journalctl -u nazar
+# "sudo nazar install" writes this file and starts the service.
+# By default the server makes its own certificate. To use one that browsers know, put it in
+# /etc/nazar, replace -tls-auto by
+#   -tls-cert ${CREDENTIALS_DIRECTORY}/cert -tls-key ${CREDENTIALS_DIRECTORY}/key
+# and add
+#   LoadCredential=cert:/etc/nazar/cert.pem
+#   LoadCredential=key:/etc/nazar/key.pem
 [Unit]
 Description=Nazar SIEM
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/nazar serve -addr 0.0.0.0:8787 -data /var/lib/nazar \
-  -tls-cert ${CREDENTIALS_DIRECTORY}/cert -tls-key ${CREDENTIALS_DIRECTORY}/key
+ExecStart=/usr/local/bin/nazar serve -addr 0.0.0.0:8787 -data /var/lib/nazar -tls-auto
 ExecReload=/bin/kill -HUP $MAINPID
-LoadCredential=cert:/etc/nazar/cert.pem
-LoadCredential=key:/etc/nazar/key.pem
 DynamicUser=yes
 StateDirectory=nazar
 StateDirectoryMode=0700

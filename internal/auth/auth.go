@@ -21,7 +21,8 @@ import (
 type Role int
 
 const (
-	Viewer Role = iota + 1
+	Status Role = iota + 1 // API keys only: numbers for a panel, no log content
+	Viewer
 	Analyst
 	Admin
 )

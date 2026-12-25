@@ -107,7 +107,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, _ store.User) er
 			}
 		case <-tick.C:
 			// A long-lived stream must not outlive the session that opened it.
-			if _, err := s.session(r); err != nil || !send(": ping\n\n") {
+			if _, err := s.who(r); err != nil || !send(": ping\n\n") {
 				return nil
 			}
 		}

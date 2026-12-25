@@ -9,14 +9,15 @@ import { assets } from './views/assets.js';
 import { rules, coverage } from './views/rules.js';
 import { sources, users, audit, account, enroll } from './views/admin.js';
 import { threats, settings } from './views/settings.js';
+import { connections } from './views/connect.js';
 
 const root = document.getElementById('app');
-const views = { overview, incidents, alerts, search, assets, rules, coverage, threats, sources, users, audit, settings, account };
+const views = { overview, incidents, alerts, search, assets, rules, coverage, threats, sources, connections, users, audit, settings, account };
 const SECTIONS = [
   ['Watch', [['overview', 'Overview'], ['incidents', 'Incidents'], ['alerts', 'Alerts']]],
   ['Investigate', [['search', 'Events'], ['assets', 'Assets']]],
   ['Defend', [['rules', 'Rules'], ['coverage', 'Coverage'], ['threats', 'Threat lists']]],
-  ['Manage', [['sources', 'Log sources'], ['users', 'Users'], ['audit', 'Audit log'], ['settings', 'Settings']]],
+  ['Manage', [['sources', 'Log sources'], ['connections', 'Connections'], ['users', 'Users'], ['audit', 'Audit log'], ['settings', 'Settings']]],
 ];
 const NAMES = Object.fromEntries([...SECTIONS.flatMap(([, p]) => p), ['account', 'Account']]);
 const ADMIN = new Set(['sources', 'users', 'audit', 'settings']);

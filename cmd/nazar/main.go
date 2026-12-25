@@ -26,10 +26,32 @@ import (
 
 const usage = `Usage: nazar <command> [flags]
 
-  serve          run the server
-  demo           run with simulated traffic in a temporary directory
-  ship           follow log files or the systemd journal and send them to a server
-  scan           check log files, such as Windows .evtx files, without a server
+Look for attacks on this machine, without a server:
+  check          look at the last day of its logs
+  watch          keep looking and print attacks as they happen
+  top            the same as a full-screen view
+  scan           check log files, such as Windows .evtx files
+
+Run a server for many machines:
+  install        set up the server as a service (Linux, with sudo)
+  invite         print the command that connects another machine
+  join           connect this machine to a server
+  uninstall      remove the services, keep the data
+  demo           try it with simulated traffic
+
+Work with a server from any terminal:
+  connect        sign in once and remember the server
+  top            all open alerts, live
+  status         a short summary, for scripts too
+  alerts         list alerts
+  show           one alert with its evidence
+  close          mark alerts as resolved or as a false alarm
+  search         search events
+  disconnect     forget the server and delete the key
+
+Administration:
+  serve          run the server in the foreground
+  ship           send logs in the foreground
   user add       create an account (the password is read from the terminal or stdin)
   user reset-mfa turn off two-step login for someone who lost the phone
   token add      create an ingest token
@@ -43,41 +65,34 @@ Run "nazar <command> -h" for flags.`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+		if errors.Is(err, errFound) {
+			os.Exit(3)
+		}
 		fmt.Fprintln(os.Stderr, "nazar:", err)
 		os.Exit(1)
 	}
 }
 
+var commands = map[string]func([]string) error{
+	"check": func(a []string) error { return watch("check", a) }, "watch": func(a []string) error { return watch("watch", a) },
+	"top": top, "scan": scan, "install": install, "invite": invite, "join": join, "uninstall": uninstall, "demo": demo,
+	"connect": connect, "disconnect": disconnect, "status": status, "alerts": listAlerts, "show": showAlert, "close": closeAlerts, "search": search,
+	"serve": serve, "ship": shipLogs, "user add": userAdd, "user reset-mfa": userResetMFA, "token add": tokenAdd,
+	"threat import": threatImport, "rules check": rulesCheck, "backup": backup, "audit verify": auditVerify, "health": health,
+}
+
 func run(args []string) error {
-	cmd := strings.Join(args[:min(2, len(args))], " ")
-	switch {
-	case len(args) > 0 && args[0] == "serve":
-		return serve(args[1:])
-	case len(args) > 0 && args[0] == "demo":
-		return demo(args[1:])
-	case len(args) > 0 && args[0] == "ship":
-		return shipLogs(args[1:])
-	case len(args) > 0 && args[0] == "scan":
-		return scan(args[1:])
-	case cmd == "user add":
-		return userAdd(args[2:])
-	case cmd == "user reset-mfa":
-		return userResetMFA(args[2:])
-	case cmd == "token add":
-		return tokenAdd(args[2:])
-	case cmd == "threat import":
-		return threatImport(args[2:])
-	case cmd == "rules check":
-		return rulesCheck(args[2:])
-	case len(args) > 0 && args[0] == "backup":
-		return backup(args[1:])
-	case len(args) > 0 && args[0] == "health":
-		return health(args[1:])
-	case cmd == "audit verify":
-		return auditVerify(args[2:])
+	for n := min(2, len(args)); n > 0; n-- {
+		if f := commands[strings.Join(args[:n], " ")]; f != nil {
+			return f(args[n:])
+		}
+	}
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		fmt.Println(usage)
+		return nil
 	}
 	fmt.Fprintln(os.Stderr, usage)
-	return errors.New("unknown command")
+	return fmt.Errorf("unknown command %q", args[0])
 }
 
 func health(args []string) error {
@@ -160,7 +175,7 @@ func readPassword() (string, error) {
 		}
 		return s, err
 	}
-	fmt.Fprint(os.Stderr, "Password: ")
+	fmt.Fprint(os.Stderr, tr("Password")+": ")
 	b, err := term.ReadPassword(fd)
 	fmt.Fprintln(os.Stderr)
 	return string(b), err

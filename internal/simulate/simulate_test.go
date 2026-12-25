@@ -33,7 +33,8 @@ func event1(t testing.TB, l simulate.Line, now time.Time) *event.Event {
 
 // Every bundled rule that can alert must fire on the simulated intrusion, unless it has an
 // example of its own, which the test in the rules package checks. The rules about Nazar itself
-// and about threat lists need the server: see the api package.
+// and about threat lists need the server: see the api package. Those about web logins have a test
+// in the rules package.
 func TestAttackCoversEveryRule(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
@@ -57,7 +58,7 @@ func TestAttackCoversEveryRule(t *testing.T) {
 			}
 		}
 		for _, c := range e.Correlations {
-			if c.Source != "nazar/self.yml" && !fired[c.Title] && !example(c.ID) {
+			if c.Source != "nazar/self.yml" && c.Source != "web/login.yml" && !fired[c.Title] && !example(c.ID) {
 				t.Errorf("seed %d: correlation %q did not fire", seed, c.Title)
 			}
 		}

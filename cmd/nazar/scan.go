@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"iter"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"nazar/internal/detect"
 	"nazar/internal/event"
 	"nazar/internal/evtx"
+	"nazar/internal/logs"
 	"nazar/internal/parse"
 	"nazar/internal/sigma"
 )
@@ -28,7 +30,7 @@ func scan(args []string) error {
 	dir := f.String("rules", "", "rule directory (default: bundled rules)")
 	extra := f.String("extra-rules", "", extraHelp)
 	level := f.String("level", "low", "lowest severity to show: "+strings.Join(sigma.Levels, ", "))
-	format := f.String("format", "syslog", "format of files that do not end in .evtx: "+parse.Names)
+	format := f.String("format", "", "format of files that do not end in .evtx (default: recognized by content): "+parse.Names)
 	asJSON := f.Bool("json", false, "write one JSON object per finding")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -37,7 +39,7 @@ func scan(args []string) error {
 	if least < 0 {
 		return fmt.Errorf("unknown severity %q", *level)
 	}
-	if _, ok := parse.Lookup(*format); !ok {
+	if _, ok := parse.Lookup(*format); *format != "" && !ok {
 		return fmt.Errorf("format must be %s", parse.Names)
 	}
 	if f.NArg() == 0 {
@@ -47,17 +49,24 @@ func scan(args []string) error {
 	if err != nil {
 		return err
 	}
-	named := false
-	f.Visit(func(x *flag.Flag) { named = named || x.Name == "format" })
-	var files []string
+	type input struct{ path, format string }
+	var files []input
+	unknown := 0
 	for _, root := range f.Args() {
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			// Below a directory only event logs are picked up, since other files could be anything.
-			// Naming the format says that text files are logs as well.
-			if err == nil && d.Type().IsRegular() && (p == root || isEVTX(p) || named && isText(p)) {
-				files = append(files, p)
+			if err != nil || !d.Type().IsRegular() || p != root && !isEVTX(p) && !isText(p) {
+				return err
 			}
-			return err
+			in := input{p, *format}
+			if !isEVTX(p) && in.format == "" {
+				if in.format = logs.GuessFile(p); in.format == "" && p != root { // below a directory it need not be a log
+					unknown++
+					return nil
+				}
+				in.format = cmp.Or(in.format, "syslog")
+			}
+			files = append(files, in)
+			return nil
 		})
 		if err != nil {
 			return err
@@ -66,8 +75,9 @@ func scan(args []string) error {
 	events, hits, damaged := 0, 0, 0
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
-	for _, p := range files {
-		found, n, bad, err := scanFile(engine, p, *format)
+	for _, in := range files {
+		p := in.path
+		found, n, bad, err := scanFile(engine, p, in.format)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
@@ -99,6 +109,9 @@ func scan(args []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "\n%d files, %d events, findings in %d files\n", len(files), events, hits)
+	if unknown > 0 {
+		fmt.Fprintf(os.Stderr, "%d text files were left out because their format is unknown, name it with -format\n", unknown)
+	}
 	if damaged > 0 {
 		fmt.Fprintf(os.Stderr, "%d damaged or unreadable records were skipped\n", damaged)
 	}
@@ -106,7 +119,10 @@ func scan(args []string) error {
 }
 
 func isText(p string) bool {
-	return slices.Contains([]string{".json", ".jsonl", ".ndjson", ".log", ".txt"}, strings.ToLower(filepath.Ext(p)))
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(p)), ".gz")
+	name = strings.TrimRight(name, ".-0123456789") // rotated copies
+	return slices.Contains([]string{".json", ".jsonl", ".ndjson", ".log", ".txt"}, filepath.Ext(name)) ||
+		slices.Contains([]string{"messages", "secure", "syslog", "access_log", "maillog"}, name)
 }
 
 func isEVTX(p string) bool { return strings.EqualFold(filepath.Ext(p), ".evtx") }
@@ -114,14 +130,21 @@ func isEVTX(p string) bool { return strings.EqualFold(filepath.Ext(p), ".evtx") 
 // scanFile returns one entry per finding, most severe first. Each file gets its own detector,
 // so that correlations do not mix unrelated files.
 func scanFile(e *sigma.Engine, p, format string) (found []detect.Alert, events, damaged int, err error) {
-	in, err := os.Open(p)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	defer in.Close()
-	read := lines(in, format)
+	var read iter.Seq2[*event.Event, error]
 	if isEVTX(p) {
+		in, err := os.Open(p)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		defer in.Close()
 		read = records(in)
+	} else {
+		in, err := logs.Open(p)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		defer in.Close()
+		read = lines(in, format)
 	}
 	d, latest := detect.New(e), map[string]detect.Alert{}
 	for ev, bad := range read {
@@ -163,7 +186,7 @@ func records(in *os.File) iter.Seq2[*event.Event, error] {
 	}
 }
 
-func lines(in *os.File, format string) iter.Seq2[*event.Event, error] {
+func lines(in io.Reader, format string) iter.Seq2[*event.Event, error] {
 	return func(yield func(*event.Event, error) bool) {
 		s := bufio.NewScanner(in)
 		s.Buffer(nil, parse.MaxLine+2)

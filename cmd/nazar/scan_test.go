@@ -57,11 +57,12 @@ func TestScan(t *testing.T) {
 	if got.File != log || got.RuleID != "extra-1" || got.Host != "PC1" || got.Level != "medium" || got.Count != 2 {
 		t.Errorf("%+v", got)
 	}
-	// A directory yields text files only when their format is named.
+	// Below a directory a file whose format cannot be recognized is left out unless it is named.
+	write("notes.txt", "buy milk\n")
 	if out, err := output(t, "scan", "-extra-rules", extra, "-format", "windows", dir); err != nil || !strings.Contains(out, "events.json") {
 		t.Errorf("directory with a format: %q, %v", out, err)
 	}
-	if out, err := output(t, "scan", "-extra-rules", extra, dir); err != nil || out != "" {
+	if out, err := output(t, "scan", "-extra-rules", extra, dir); err != nil || !strings.Contains(out, "events.json") || strings.Contains(out, "notes.txt") {
 		t.Errorf("directory without a format: %q, %v", out, err)
 	}
 	if out, err := output(t, "scan", "-extra-rules", extra, "-format", "windows", "-level", "high", log); err != nil || out != "" {

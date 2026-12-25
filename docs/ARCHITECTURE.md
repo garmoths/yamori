@@ -42,6 +42,18 @@
 
 **The first administrator needs a setup code.** It is printed on the server's console. Without it, whoever finds a fresh server first would own it.
 
+**One engine, with or without a server.** `nazar check`, `watch` and `top` run the same parsers, rules and correlations in memory. Nothing is installed or stored, which makes a first look at a suspicious machine cheap. A big file is entered by binary search near the wanted time instead of being read from the start.
+
+**The server's key is the trust anchor.** Most small servers have no domain, so `-tls-auto` creates a certificate. Turning off verification would be the easy way out. Instead, agents, the terminal and the installation command compare the public key with a pinned one. The certificate is renewed by itself and the key stays, so pins remain valid. A damaged key file stops the start, because silently creating another key would lock out every agent.
+
+**Machines join with a code, not with a token.** The command that people copy into chats and tickets holds a code that ends after an hour and a set number of machines. The machine exchanges it for its own token. Joining again replaces the old token, so no false alert about a silent server follows.
+
+**Keys can do less than people.** An API key never administers, cannot create further keys, and has at most the rights its owner has now, not those from the day it was made. Blocking the owner blocks the key.
+
+**A panel gets its own, smallest role.** A key inside a web page is public to everyone who sees that page. The `status` role therefore reads one address that returns counts and rule titles, without addresses, accounts or log text. The key stands after the `#`, which browsers do not send, so it does not end up in access logs. Only the widget page may be framed, and only by sites an administrator has named.
+
+**Log text is cleaned before it reaches the terminal.** An attacker chooses user names and URLs. Control characters and invisible direction marks in them could otherwise recolour, hide or retitle what the operator sees.
+
 **Unknown rule features are errors.** A modifier the engine does not support rejects the rule. Ignoring it would leave a rule that looks active and detects something else.
 
 **SQLite, with no full-text index.** One file is enough for the intended size, and write-ahead logging lets searches run during ingestion. A trigram index was measured on 382,000 events: free text search became about 1,000 times faster, but indexing cost 16 µs per event on top of roughly 40 µs, and the file grew by 26 %. Ingestion matters more here, and searches are normally limited by time and by indexed fields.
@@ -72,6 +84,11 @@
 | CSRF | `SameSite=Strict` cookies and Go's cross-origin check |
 | Stolen database | Session and ingest tokens are stored as hashes. Authenticator secrets and the webhook address are encrypted with a key kept outside the database. The address is never shown again, only its host |
 | Compromised agent | A token can only write. Events carry the name of the token that sent them and cannot claim to come from Nazar |
+| Someone between the machine and the server during installation | The command pins the server's public key for the script and the program. Tested with a wrong key |
+| Leaked installation command | The code ends after an hour and after the named number of machines. It only allows sending logs. Wrong codes are limited per address |
+| Leaked API key | Never administers, can expire, is listed and deleted on the Connections page, stored as a hash |
+| Nazar framed by a hostile site (clickjacking) | Framing is refused except for the widget on named sites, and the widget has no actions |
+| Escape sequences in logs that manipulate the terminal | Removed, see above. Tested |
 | Edited audit log | HMAC chain. `nazar audit verify` reports the first broken entry |
 | Credentials sent in clear text | Server and agent refuse to use the network without TLS |
 
@@ -83,11 +100,14 @@
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
 - Syslog lines without a time zone are read in the server's time zone.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing. The mapping of Windows event logs to rule categories is built in.
-- 77 of 278 public attack recordings raise no alert, even with the community rules. They were read without errors, but why no rule covers each of them was not examined one by one.
+- 9 of 278 public attack recordings raise no alert of medium severity or higher, even with the community rules.
 - Windows rules were measured on lab recordings and on two ordinary test machines. Their false alarm rate on busy servers and domain controllers is unknown.
 - Event descriptions are not in `.evtx` files, so Nazar shows the fields instead of the sentence that Windows displays.
 - Records of one auditd event are joined only when the `SYSCALL` record arrives first, as auditd writes it, and within the last 8,192 calls.
-- `nazar ship -journal` was tested with an imitated `journalctl`. The systemd units and the container image have not been run.
+- `nazar ship -journal` was tested with an imitated `journalctl`. The systemd units, `nazar install` and the container image have not been run on a real system. The installation script and the steps around it were tested with an imitated one.
+- The first `nazar connect` to a server with its own certificate shows the key and asks. Whoever confirms without comparing it is not protected against someone in between.
+- The paths of hosting panels (Plesk, cPanel) and of Caddy come from their documentation and were not tried on such systems.
+- A web log does not say whether a login worked, so guessing against a login page is counted by requests. An office behind one address can cause a false alarm.
 - A journald entry without a known program is believed, because journald cannot always look up processes that end quickly.
 - The incident list reads the newest 5,000 alerts of the chosen period.
 - The journald, auditd and CloudTrail parsers were tested with samples written from their documentation, not with logs from production systems.

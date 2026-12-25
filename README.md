@@ -4,15 +4,41 @@ A SIEM in a single Go binary. It collects logs, runs [Sigma](https://sigmahq.io)
 
 ![One intrusion, from the first password guess to the AWS account](docs/incidents.jpg)
 
-## Try it
+## Start
 
-Requires Go 1.27 or newer.
+There are no ready-made downloads yet. Build the program with Go 1.27 or newer. It is one file without dependencies, so it can be copied to any Linux server:
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o nazar ./cmd/nazar
+```
+
+**Was this server attacked?** One command, no installation. It finds the system log, the web server and the audit log by itself and looks at the last day:
+
+```bash
+sudo ./nazar check
+```
+
+`nazar watch` keeps looking, and `nazar top` shows the same as a full-screen view.
+
+**Watch several servers.** On the machine that will collect everything:
+
+```bash
+sudo ./nazar install
+```
+
+It sets up the service, a daily backup and its own certificate, asks for the first account, and watches the machine it runs on. This prints the one line to run on each other server:
+
+```bash
+sudo nazar invite
+```
+
+**Only look around.** The demo replays an intrusion about once a minute, on simulated traffic in a temporary directory. It prints a password for http://127.0.0.1:8787 and contacts nothing outside your machine:
 
 ```bash
 go run ./cmd/nazar demo
 ```
 
-The command prints a password for the `admin` account. Open http://127.0.0.1:8787. The demo fills a temporary directory with a day of simulated traffic, then replays an intrusion about once a minute. Nothing outside your machine is contacted.
+The installer and the services have only been tested against an imitated system so far, not on a real server.
 
 ## What it does
 
@@ -20,9 +46,11 @@ The command prints a password for the `admin` account. Open http://127.0.0.1:878
 - **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, Windows event logs, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
-- **Ships 259 rules** for Windows, Linux, web servers, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
+- **Ships 266 rules** for Windows, Linux, web servers, your own applications, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
 - **Loads community rules**: a whole [SigmaHQ](https://github.com/SigmaHQ/sigma) release works as it is, and Nazar points out the rule that causes most of the noise.
-- **Checks files without a server**: `nazar scan` runs every rule on Windows `.evtx` files or text logs.
+- **Works without a server**: `nazar check` and `nazar watch` look at the machine they run on, `nazar scan` at Windows `.evtx` files or copied text logs. Formats are recognized by content.
+- **Works from the terminal**: a live view, search, and closing alerts, with JSON output and exit codes for scripts.
+- **Fits into your admin panel**: a small window with the open alerts, a JSON address for your own code, and alerts about password guessing against the panel itself.
 - **Knows bad addresses**: import any public feed of addresses, domains or file hashes. New log lines are checked as they arrive, stored ones on request.
 - **Supports a team**: alerts and incidents have an owner, a status and a work history. Machines, accounts and addresses are ranked by risk.
 - **Investigates**: a search language over all events, with counts per field.
@@ -109,7 +137,42 @@ The figures after tuning come from the logs that were used for tuning, so expect
 
 **Reader and engine.** All 3,302 rules load. The `.evtx` reader read 423,113 records without an error, after these logs had exposed one: it failed on records written without a template. On the first collection, 433,854 field values were compared with the `evtx` library and differ only in how dates are written. Of 2,434 rules compared with pySigma and SQLite, 2,430 agree on every event. The other four were examined by hand and come from the comparison: SQLite compares text case-sensitively, does not treat the text `3389` as the number, and sees lists as JSON text.
 
-## Run it for real
+## Use it from the terminal
+
+```bash
+nazar connect https://siem.example.com:8787
+```
+
+This signs in once and stores a key that lasts 90 days, never the password. Then:
+
+| Command | What it does |
+|---|---|
+| `nazar top` | All open alerts, live. Enter shows the evidence, `r` resolves, `f` marks a false alarm, `/` searches |
+| `nazar status` | A short summary. Ends with exit code 3 while a critical alert is open |
+| `nazar alerts -level high` | Lists alerts |
+| `nazar show 3fa9c1d2` | One alert with its evidence |
+| `nazar close -false-alarm -note "backup job" 3fa9c1d2` | Closes alerts |
+| `nazar search 'user:root sshd'` | Searches events |
+
+Every listing takes `-json`. Scripts can set `NAZAR_URL`, `NAZAR_KEY` and `NAZAR_PIN` instead of connecting. With `LANG=tr_TR.UTF-8` or `NAZAR_LANG=tr` the terminal speaks Turkish.
+
+## Connect your admin panel
+
+The Connections page creates what each way needs and shows the code to paste:
+
+- **Show Nazar in the panel.** One line of HTML adds a small window with the open alerts. Only the sites you name may show it. Its key is visible to everyone who sees that page, so it gives numbers and alert titles and nothing else.
+- **Report the panel's logins.** A short function for PHP, Node.js or Python sends each login. Nazar then warns about password guessing, attacks on one account from many addresses, and a login that follows them.
+- **Read alerts from your own code** at `/api/v1/status`:
+
+```bash
+curl -H "Authorization: Bearer $NAZAR_KEY" https://siem.example.com:8787/api/v1/status
+```
+
+Web logs of WordPress and other login pages are watched without any of this.
+
+## Set it up by hand
+
+`nazar install` does the following for you on Linux with systemd.
 
 ```bash
 go build -o bin/nazar ./cmd/nazar
@@ -119,14 +182,20 @@ go build -o bin/nazar ./cmd/nazar
 ./bin/nazar serve -addr 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem
 ```
 
-The server prints a setup code. Open its address in a browser and use the code to create the first administrator.
+The server prints a setup code. Open its address in a browser and use the code to create the first administrator. With `-tls-auto` instead of the two certificate options, the server makes its own certificate. Browsers warn about it once, agents and the terminal check its key.
 
 Two ways to keep it running:
 
 - [deploy/systemd/nazar.service](deploy/systemd/nazar.service), a service without root rights
 - [deploy/compose.yml](deploy/compose.yml), containers behind Caddy, which obtains the certificate
 
-**Connect servers.** The Log sources page creates a token and writes the commands for each server. By hand it looks like this, with the token in `NAZAR_TOKEN`:
+**Connect servers.** The Log sources page shows one command that downloads the program from your server, finds the logs and starts the agent. The server hands out its own program. For machines with another processor, put for example `nazar-linux-arm64` into `downloads` below the data directory. On a machine without systemd, or only for a while, this sends logs until you stop it:
+
+```bash
+nazar join -here https://siem.example.com:8787 CODE
+```
+
+By hand it looks like this, with the token in `NAZAR_TOKEN`:
 
 ```bash
 ./nazar ship -url https://siem.example.com:8787 -format syslog /var/log/auth.log
@@ -194,4 +263,4 @@ go test -race ./...
 node --test web/*.mjs
 ```
 
-One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The three rules about Nazar itself are tested against a running server. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `nazar demo -web web/static` serves it from disk.
+One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The three rules about Nazar itself are tested against a running server, those about web logins with written examples. The installation script runs in the tests with the real `curl` and `sh`, on an imitated system. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `nazar demo -web web/static` serves it from disk.

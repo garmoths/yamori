@@ -30,6 +30,11 @@ func (s *Server) loadSettings(ctx context.Context) error {
 		return err
 	}
 	s.requireMFA.Store(v == "1")
+	sites, err := s.store.Setting(ctx, "frames")
+	if err != nil {
+		return err
+	}
+	s.frames.Store(&sites)
 	address, err := s.store.SecretSetting(ctx, "webhook")
 	if err != nil {
 		return err
@@ -69,6 +74,7 @@ type settingsView struct {
 	Webhook      string `json:"webhook"` // only the host: the rest of the address is a secret
 	WebhookLevel string `json:"webhook_level"`
 	WebhookFixed bool   `json:"webhook_fixed"` // another one was given on the command line
+	Frames       string `json:"frames"`        // sites that may show the widget, separated by spaces
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request, _ store.User) error {
@@ -80,7 +86,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, _ store.User) 
 	if err != nil {
 		return err
 	}
-	v := settingsView{RequireMFA: s.requireMFA.Load(), WebhookLevel: level, WebhookFixed: s.cfg.Forward != nil}
+	v := settingsView{RequireMFA: s.requireMFA.Load(), WebhookLevel: level, WebhookFixed: s.cfg.Forward != nil, Frames: *s.frames.Load()}
 	if v.WebhookLevel == "" {
 		v.WebhookLevel = "high"
 	}
@@ -95,6 +101,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, u store.Us
 		RequireMFA   *bool   `json:"require_mfa"`
 		Webhook      *string `json:"webhook"`
 		WebhookLevel *string `json:"webhook_level"`
+		Frames       *string `json:"frames"`
 	}
 	if err := body(w, r, &in); err != nil {
 		return err
@@ -112,6 +119,16 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, u store.Us
 			return err
 		}
 		s.requireMFA.Store(*in.RequireMFA)
+	}
+	if in.Frames != nil {
+		sites, err := origins(*in.Frames)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(s.store.SetSetting(ctx, "frames", sites), s.store.Audit(ctx, u.Name, "settings.change", "panel addresses", sites, ip)); err != nil {
+			return err
+		}
+		s.frames.Store(&sites)
 	}
 	if in.Webhook != nil || in.WebhookLevel != nil {
 		address, err := s.store.SecretSetting(ctx, "webhook")

@@ -137,7 +137,7 @@ func (e *env) stored(n int64) {
 func TestAuthorizationMatrix(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	clients := []*client{e.as(""), e.as("viewer"), e.as("analyst"), e.as("admin")}
+	clients := []*client{e.as(""), auth.Viewer: e.as("viewer"), auth.Analyst: e.as("analyst"), auth.Admin: e.as("admin")}
 	for _, c := range []struct {
 		method, path, body string
 		need               auth.Role
@@ -156,9 +156,14 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"POST", "/api/v1/rules", `{}`, auth.Admin}, {"DELETE", "/api/v1/rules/x", "", auth.Admin}, {"PUT", "/api/v1/rules/x/enabled", `{}`, auth.Admin},
 		{"PUT", "/api/v1/users/99", `{"role":"viewer"}`, auth.Admin},
 		{"GET", "/api/v1/syslog", "", auth.Admin}, {"GET", "/api/v1/lists", "", auth.Viewer}, {"GET", "/api/v1/lists/matches", "", auth.Viewer}, {"POST", "/api/v1/lists", `{}`, auth.Admin}, {"DELETE", "/api/v1/lists/99", "", auth.Admin},
+		{"GET", "/api/v1/status", "", auth.Viewer}, {"GET", "/api/v1/keys", "", auth.Viewer}, {"POST", "/api/v1/keys", `{}`, auth.Viewer}, {"DELETE", "/api/v1/keys/99", "", auth.Viewer},
+		{"DELETE", "/api/v1/key", "", auth.Viewer}, {"POST", "/api/v1/invites", `{}`, auth.Admin},
 		{"GET", "/api/v1/settings", "", auth.Admin}, {"PATCH", "/api/v1/settings", `{}`, auth.Admin}, {"POST", "/api/v1/settings/webhook/test", "", auth.Admin},
 	} {
 		for role, cl := range clients {
+			if cl == nil { // keys with the status role have their own test
+				continue
+			}
 			code, _ := cl.do(c.method, c.path, c.body)
 			switch {
 			case role == 0 && code != 401:

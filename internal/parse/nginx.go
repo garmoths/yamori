@@ -12,9 +12,18 @@ import (
 
 var combined = regexp.MustCompile(`^(\S+) \S+ (.*?) \[([^\]]+)\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-)(?: "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)")?`)
 
-// Nginx parses the common and combined access log formats using Sigma webserver field names.
+// vhost is the "site:port " that Apache writes first in a log shared by several sites. An IPv6
+// address does not match, because it has more than one colon.
+var vhost = regexp.MustCompile(`^([A-Za-z0-9._-]+):\d+ `)
+
+// Nginx parses the common, combined and vhost_combined access log formats using Sigma webserver field names.
 func Nginx(line string, _ time.Time) (*event.Event, error) {
-	m := combined.FindStringSubmatch(line)
+	site := vhost.FindStringSubmatch(line)
+	rest := line
+	if site != nil {
+		rest = line[len(site[0]):]
+	}
+	m := combined.FindStringSubmatch(rest)
 	if m == nil {
 		return nil, ErrFormat
 	}
@@ -24,6 +33,9 @@ func Nginx(line string, _ time.Time) (*event.Event, error) {
 	}
 	status, _ := strconv.ParseInt(m[5], 10, 64)
 	f := map[string]any{"c-ip": m[1], "src_ip": m[1], "sc-status": status}
+	if site != nil {
+		f["cs-host"] = site[1]
+	}
 	if m[2] != "-" {
 		f["cs-username"] = m[2]
 	}

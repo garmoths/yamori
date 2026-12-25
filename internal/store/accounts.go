@@ -23,6 +23,7 @@ type User struct {
 	Created  time.Time `json:"created"`
 	Password string    `json:"-"`
 	MFA      bool      `json:"mfa"`
+	Key      string    `json:"key,omitempty"` // the API key that was used instead of a session
 	totp     string    // encrypted
 }
 
@@ -232,8 +233,11 @@ func Backup(ctx context.Context, data, to string) error {
 	if err := os.Chmod(filepath.Join(to, "nazar.db"), 0o600); err != nil {
 		return err
 	}
-	for _, name := range []string{"audit.key", "secret.key"} {
+	for _, name := range []string{"audit.key", "secret.key", "tls.key"} {
 		b, err := os.ReadFile(filepath.Join(data, name))
+		if name == "tls.key" && errors.Is(err, os.ErrNotExist) {
+			continue // only servers that make their own certificate have one
+		}
 		if err != nil {
 			return err
 		}

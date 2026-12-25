@@ -11,6 +11,8 @@ import (
 
 var (
 	rfc3164 = regexp.MustCompile(`^(?:<(\d{1,3})>)?([A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}) (\S+) ([^\s:\[]+)(?:\[(\d+)\])?: ?(.*)$`)
+	// Debian 12, Ubuntu 24.04 and later write files with full timestamps.
+	isoFile = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\S+) (\S+) ([^\s:\[]+)(?:\[(\d+)\])?: ?(.*)$`)
 	rfc5424 = regexp.MustCompile(`^<(\d{1,3})>1 (\S+) (\S+) (\S+) (\S+) (\S+) (-|(?:\[(?:[^\]\\]|\\.)*\])+) ?(.*)$`)
 
 	// The user name is attacker controlled and may itself contain " from 1.2.3.4 port 22".
@@ -21,7 +23,7 @@ var (
 	sudoCmd    = regexp.MustCompile(`^\s*(\S+) : (?:(.+?) ; )?TTY=(\S+) ; PWD=(.*?) ; USER=(\S+) ;(?: .*?;)? COMMAND=(.*)$`)
 )
 
-// Syslog parses RFC 3164 and RFC 5424 lines and enriches sshd and sudo messages.
+// Syslog parses RFC 3164 and RFC 5424 lines and the files of newer rsyslog versions, and enriches sshd and sudo messages.
 func Syslog(line string, now time.Time) (*event.Event, error) {
 	ev := &event.Event{Fields: map[string]any{}, Source: event.LogSource{Product: "linux"}}
 	var pri, app, pid string
@@ -39,6 +41,13 @@ func Syslog(line string, now time.Time) (*event.Event, error) {
 		}
 		ev.Time = inferYear(t, now)
 		ev.Host, ev.Message = m[3], m[6]
+	} else if m := isoFile.FindStringSubmatch(line); m != nil {
+		t, err := time.Parse(time.RFC3339Nano, m[1])
+		if err != nil {
+			return nil, ErrFormat
+		}
+		app, pid = m[3], m[4]
+		ev.Time, ev.Host, ev.Message = t, m[2], m[5]
 	} else {
 		return nil, ErrFormat
 	}

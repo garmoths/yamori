@@ -49,7 +49,7 @@ func (s *Server) alert(w http.ResponseWriter, r *http.Request, _ store.User) err
 	if err != nil {
 		return err
 	}
-	return reply(w, http.StatusOK, map[string]any{"alert": a, "events": evs, "history": history})
+	return reply(w, http.StatusOK, map[string]any{"alert": a, "events": evs, "history": history, "description": s.pipe.Detector().Engine().Description(a.RuleID)})
 }
 
 // updateAlerts changes one alert, a selection or a whole incident.
