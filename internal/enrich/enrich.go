@@ -16,12 +16,16 @@ const (
 
 // Enricher is used by the single consumer of the pipeline. Only Use may be called from elsewhere.
 type Enricher struct {
-	lists atomic.Pointer[Lists]
-	audit audit
+	lists  atomic.Pointer[Lists]
+	audit  audit
+	logins *Logins
 }
 
 // New returns an Enricher without threat lists.
 func New() *Enricher { return &Enricher{audit: audit{calls: map[string]map[string]any{}}} }
+
+// Remember reports logins from networks that are new to an account. Call it before the first event.
+func (e *Enricher) Remember(l *Logins) { e.logins = l }
 
 // Use replaces the threat lists.
 func (e *Enricher) Use(l *Lists) { e.lists.Store(l) }
@@ -30,7 +34,9 @@ func (e *Enricher) Use(l *Lists) { e.lists.Store(l) }
 func (e *Enricher) Apply(ev *event.Event) {
 	delete(ev.Fields, Indicator)
 	delete(ev.Fields, List)
+	delete(ev.Fields, NewNetwork)
 	e.audit.join(ev)
+	e.logins.apply(ev)
 	if indicator, list, ok := e.lists.Load().Match(ev); ok {
 		ev.Fields[Indicator], ev.Fields[List] = indicator, list
 	}

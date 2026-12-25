@@ -126,6 +126,8 @@ func New(cfg Config, st *store.Store) *Server {
 	route("DELETE /api/v1/me/mfa", noKeys, s.disableMFA)
 	route("GET /api/v1/stats", auth.Viewer, s.stats)
 	route("GET /api/v1/events", auth.Viewer, s.events)
+	route("GET /api/v1/events/export", auth.Viewer, s.exportEvents)
+	route("GET /api/v1/alerts/export", auth.Viewer, s.exportAlerts)
 	route("GET /api/v1/alerts", auth.Viewer, s.alerts)
 	route("GET /api/v1/incidents", auth.Viewer, s.incidents)
 	route("GET /api/v1/alerts/{id}", auth.Viewer, s.alert)
@@ -180,6 +182,11 @@ func New(cfg Config, st *store.Store) *Server {
 func (s *Server) Attach(p *pipeline.Pipeline, m *ruleset.Manager) error {
 	s.pipe, s.manager = p, m
 	m.Use(p)
+	known, err := s.store.Logins(s.life)
+	if err != nil {
+		return err
+	}
+	s.enricher.Remember(enrich.NewLogins(known, func(l enrich.Login) error { return s.store.SaveLogin(context.Background(), l) }))
 	p.Enrich(func(ev *event.Event) { s.enricher.Apply(ev); m.Saw(ev) })
 	return errors.Join(s.loadLists(s.life), s.loadSettings(s.life))
 }
@@ -372,7 +379,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	// The account limit is keyed with the address too: keyed by name alone, anyone could
 	// lock a known user out.
-	if !s.byIP.Allow(ip) || !s.byUser.Allow(ip+"|"+name) {
+	from := detect.Site(ip) // whoever has an IPv6 network could use another address each time
+	if !s.byIP.Allow(from) || !s.byUser.Allow(from+"|"+name) {
 		s.observeLogin(in.Name, ip, "blocked")
 		w.Header().Set("Retry-After", "300")
 		return fail(http.StatusTooManyRequests, "too many attempts, try again in a few minutes")
@@ -413,7 +421,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		}
 		s.byCode.Reset(strconv.FormatInt(u.ID, 10))
 	}
-	s.byUser.Reset(ip + "|" + name)
+	s.byUser.Reset(from + "|" + name)
 	s.halfway.end(ip + "|" + name)
 	s.observeLogin(u.Name, ip, "success")
 	tok := auth.NewToken("")

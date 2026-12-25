@@ -19,7 +19,7 @@ var (
 	// The user name is attacker controlled and may itself contain " from 1.2.3.4 port 22".
 	// The greedy (.*) plus the end anchor binds src_ip to the LAST occurrence, which sshd
 	// wrote, so a crafted user name cannot spoof the source address.
-	sshAuth    = regexp.MustCompile(`^(Failed|Accepted) (\S+) for (invalid user )?(.*) from (\S+) port (\d+)(?: ssh2)?(?:: .*)?$`)
+	sshAuth    = regexp.MustCompile(`^(Failed|Accepted) (\S+) for (invalid user )?(.*) from (\S+) port (\d+)(?: ssh2)?(?:: (.*))?$`)
 	sshInvalid = regexp.MustCompile(`^Invalid user (.*) from (\S+)(?: port (\d+))?$`)
 	// What sshd writes when a client leaves without having tried a password, for example because
 	// only keys are accepted. The address is the last one here too.
@@ -38,6 +38,10 @@ func Syslog(line string, now time.Time) (*event.Event, error) {
 	var pri, app, pid string
 	if m := rfc5424.FindStringSubmatch(line); m != nil {
 		pri, app, pid = m[1], dash(m[4]), dash(m[5])
+		structured(ev.Fields, m[7])
+		if id := dash(m[6]); id != "" {
+			ev.Fields["msgid"] = id
+		}
 		if t, err := time.Parse(time.RFC3339Nano, m[2]); err == nil {
 			ev.Time = t
 		}
@@ -57,6 +61,13 @@ func Syslog(line string, now time.Time) (*event.Event, error) {
 		}
 		pri, app, pid = m[1], m[4], m[5]
 		ev.Time, ev.Host, ev.Message = t, m[3], m[6]
+	} else if m := vsftpdFile.FindStringSubmatch(line); m != nil {
+		t, err := time.ParseInLocation("Jan _2 15:04:05 2006", m[1], now.Location())
+		if err != nil {
+			return nil, ErrFormat
+		}
+		app, pid = "vsftpd", m[2]
+		ev.Time, ev.Message = t, m[3]
 	} else {
 		return nil, ErrFormat
 	}
@@ -70,8 +81,23 @@ func Syslog(line string, now time.Time) (*event.Event, error) {
 	if n, err := strconv.ParseInt(pid, 10, 64); err == nil {
 		ev.Fields["pid"] = n
 	}
+	if app == "CEF" && readCEF(ev, "CEF:"+ev.Message) || strings.HasPrefix(line, "<") && strings.HasPrefix(ev.Message, "CEF:") && readCEF(ev, ev.Message) {
+		return ev, nil
+	}
 	enrich(ev, app)
 	return ev, nil
+}
+
+var sdParam = regexp.MustCompile(` ([^\s="\]]{1,64})="((?:[^"\\\]]|\\.)*)"`)
+
+// structured copies the parameters that RFC 5424 allows in front of the message.
+func structured(f map[string]any, data string) {
+	for _, m := range sdParam.FindAllStringSubmatch(data, event.MaxFields/2) {
+		if _, seen := f[m[1]]; !seen {
+			f[m[1]] = strings.NewReplacer(`\"`, `"`, `\]`, `]`, `\\`, `\`).Replace(m[2])
+		}
+	}
+	adopt(f)
 }
 
 // enrich sets the service and extracts fields from messages of known programs.
@@ -99,8 +125,20 @@ func enrich(ev *event.Event, app string) {
 			// The account the job runs as did not do anything itself, so it is not the "user".
 			ev.Fields["action"], ev.Fields["target_user"], ev.Fields["CommandLine"] = "cron", m[1], m[2]
 		}
+	case "dovecot":
+		ev.Source.Service = "dovecot"
+		enrichMail(ev)
+	case "vsftpd":
+		ev.Source.Service = "vsftpd"
+		enrichFTP(ev)
+		enrichPAM(ev)
 	default:
 		ev.Source.Service = app
+		if strings.HasPrefix(app, "postfix/") {
+			ev.Source.Service = "postfix"
+			enrichMail(ev)
+			return
+		}
 		enrichPAM(ev)
 	}
 }
@@ -149,6 +187,9 @@ func enrichSSH(ev *event.Event) {
 		f["auth_method"], f["user"], f["src_ip"] = m[2], m[4], m[5]
 		f["user_exists"] = m[3] == ""
 		f["src_port"], _ = strconv.ParseInt(m[6], 10, 64)
+		if k := strings.Fields(m[7]); m[2] == "publickey" && len(k) > 1 { // tells who it was behind a shared account
+			f["key_type"], f["key_fingerprint"] = k[0], k[1]
+		}
 	} else if m := sshInvalid.FindStringSubmatch(ev.Message); m != nil {
 		f["action"], f["user"], f["src_ip"], f["user_exists"] = "invalid_user", m[1], m[2], false
 	} else if m := sshAborted.FindStringSubmatch(ev.Message); m != nil {

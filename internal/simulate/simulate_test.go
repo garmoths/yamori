@@ -53,7 +53,7 @@ func TestAttackCoversEveryRule(t *testing.T) {
 		}
 		e := d.Engine()
 		for _, r := range e.Rules {
-			if r.LogSource.Product != "yamori" && r.Name != "threat_indicator" && !e.Silent(r.ID) && !fired[r.Title] && !example(r.ID) {
+			if r.LogSource.Product != "yamori" && r.Name != "threat_indicator" && r.Name != "login_new_network" && !e.Silent(r.ID) && !fired[r.Title] && !example(r.ID) {
 				t.Errorf("seed %d: rule %q did not fire", seed, r.Title)
 			}
 		}

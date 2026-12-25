@@ -1,0 +1,16 @@
+title: Login From A Network New To This Account
+id: 6a0e4a57-0b0f-5c5e-9a77-6b1f0f2f4c21
+name: login_new_network
+status: stable
+description: The account has been used for at least a week, but never from this network. A stolen password that works at the first attempt leaves no other trace.
+level: medium
+tags:
+  - attack.initial_access
+  - attack.t1078
+detection:
+  selection:
+    new_network|exists: true
+  condition: selection
+falsepositives:
+  - Travel
+  - A new internet connection

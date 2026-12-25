@@ -149,10 +149,14 @@ func (s *Server) resetMFA(w http.ResponseWriter, r *http.Request, u store.User) 
 	if id == u.ID {
 		return fail(http.StatusForbidden, "use your account page for your own login")
 	}
+	name, err := s.store.NameOf(r.Context(), "user", id)
+	if err != nil {
+		return err
+	}
 	if err := s.store.ClearMFA(r.Context(), id); err != nil {
 		return err
 	}
-	if err := s.store.Audit(r.Context(), u.Name, "mfa.reset", strconv.FormatInt(id, 10), "", s.clientIP(r)); err != nil {
+	if err := s.store.Audit(r.Context(), u.Name, "mfa.reset", name, "", s.clientIP(r)); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, struct{}{})

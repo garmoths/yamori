@@ -114,7 +114,7 @@ func watch(name string, args []string) error {
 	asJSON := f.Bool("json", false, "write one JSON object per alert")
 	hookFile := new(string)
 	if !once {
-		hookFile = f.String("webhook-file", "", "file holding a Slack, Mattermost or Discord webhook address for new alerts")
+		hookFile = f.String("webhook-file", "", "file holding a Slack, Mattermost, Discord, Telegram or ntfy address for new alerts")
 	}
 	if err := f.Parse(args); err != nil {
 		return err

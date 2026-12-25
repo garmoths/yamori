@@ -1,0 +1,37 @@
+title: Attack Reported By Suricata
+id: 6a0e4a57-0b0f-5c5e-9a77-6b1f0f2f4c11
+name: suricata_high
+status: stable
+description: The intrusion detection system reports traffic of its highest priority.
+level: high
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  product: suricata
+  service: alert
+detection:
+  selection:
+    alert.severity: 1
+  condition: selection
+falsepositives:
+  - Signatures that do not fit the network
+---
+title: Suspicious Traffic Reported By Suricata
+id: 6a0e4a57-0b0f-5c5e-9a77-6b1f0f2f4c12
+name: suricata_medium
+status: stable
+description: The intrusion detection system reports traffic of its second priority.
+level: medium
+tags:
+  - attack.reconnaissance
+  - attack.t1595.002
+logsource:
+  product: suricata
+  service: alert
+detection:
+  selection:
+    alert.severity: 2
+  condition: selection
+falsepositives:
+  - Signatures that do not fit the network

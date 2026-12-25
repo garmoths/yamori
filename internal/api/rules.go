@@ -227,16 +227,22 @@ func (s *Server) testRule(w http.ResponseWriter, r *http.Request, _ store.User) 
 	}
 	alerts := []detect.Alert{}
 	if correlation { // counting over time only works from old to new
-		d := detect.New(all)
+		d, at := detect.New(all), map[string]int{}
 		for i, ev := range slices.Backward(kept) {
 			if i%1000 == 0 && ctx.Err() != nil {
 				return ctx.Err()
 			}
 			for _, a := range d.Process(ev) {
-				if a.RuleID == id {
+				if a.RuleID != id {
+					continue
+				}
+				if n, known := at[a.ID]; !known {
+					at[a.ID] = matched
 					if matched++; len(alerts) < 20 {
 						alerts = append(alerts, a)
 					}
+				} else if n < len(alerts) {
+					alerts[n] = a // it has grown
 				}
 			}
 		}

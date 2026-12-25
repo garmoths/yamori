@@ -162,6 +162,12 @@ func Attack(r *rand.Rand, end time.Time) []Line {
 	for range 9 {
 		add(Line{"network", fmt.Sprintf(`<166>%s fw-1 : %%ASA-6-605004: Login denied from %s/50122 to outside:192.0.2.1/ssh for user "admin"`, at.Format("Jan 02 2006 15:04:05"), brute), at})
 	}
+	add(Line{"json", fmt.Sprintf(`{"timestamp":"%s","event_type":"alert","src_ip":"%s","src_port":41000,"dest_ip":"192.0.2.10","dest_port":443,"alert":{"signature":"ET WEB_SERVER SQL Injection Attempt","severity":1}}`, at.Format("2006-01-02T15:04:05.000000-0700"), scan), at},
+		Line{"json", fmt.Sprintf(`{"timestamp":"%s","event_type":"alert","src_ip":"%s","src_port":41001,"dest_ip":"192.0.2.10","dest_port":443,"alert":{"signature":"ET SCAN Potential SSH Scan","severity":2}}`, at.Format("2006-01-02T15:04:05.000000-0700"), scan), at})
+	for i := range 20 { // the mail server has the same accounts
+		add(syslog(at, "mail-1", "dovecot", fmt.Sprintf("imap-login: Disconnected: Connection closed (auth failed, 1 attempts in 2 secs): user=<user%d>, method=PLAIN, rip=%s, lip=192.0.2.25, TLS, session=<a%d>", i, brute, i)))
+	}
+	add(syslog(at, "mail-1", "dovecot", fmt.Sprintf("imap-login: Login: user=<mehmet>, method=PLAIN, rip=%s, lip=192.0.2.25, mpid=77, TLS, session=<b1>", brute)))
 	users := []string{"admin", "root", "oracle", "test", "postgres", "ubuntu", "git", "backup", "ayse", "ftp"}
 	for i := range 24 { // password guessing
 		u := users[i%len(users)]

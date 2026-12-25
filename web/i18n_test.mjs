@@ -33,9 +33,9 @@ test('modules import only what exists and what they use', () => {
   for (const [file, code] of Object.entries(text)) {
     for (const [, names, from] of code.matchAll(/import \{([^}]*)\} from '([^']+)'/g)) {
       const target = new URL(from, new URL(file, dir)).pathname.split('/static/')[1];
-      for (const name of names.split(',').map((n) => n.trim())) {
+      for (const [name, local = name] of names.split(',').map((n) => n.trim().split(' as '))) {
         assert.match(text[target], new RegExp(`export (async )?(function|const|class) ${name}\\b`), `${file}: ${name} is not in ${target}`);
-        assert.ok(code.match(new RegExp(`\\b${name}\\b`, 'g')).length > 1, `${file}: ${name} is not used`);
+        assert.ok(code.match(new RegExp(`\\b${local}\\b`, 'g')).length > 1, `${file}: ${name} is not used`);
       }
     }
   }

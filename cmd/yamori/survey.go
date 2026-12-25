@@ -126,7 +126,7 @@ func firstChoices(ctx context.Context, c *client.Client, name, password, pack st
 		}
 	}
 	for ask != nil {
-		address, err := ask(tr("Webhook address for messages in Slack, Discord or Mattermost (Enter for none): "), "")
+		address, err := ask(tr("Webhook address for messages in Slack, Discord, Mattermost, Telegram or ntfy (Enter for none): "), "")
 		if err != nil {
 			return err
 		}

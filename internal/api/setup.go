@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"yamori/internal/auth"
+	"yamori/internal/detect"
 	"yamori/internal/store"
 )
 
@@ -27,7 +28,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ip := s.clientIP(r)
-	if !s.byIP.Allow(ip) {
+	if !s.byIP.Allow(detect.Site(ip)) {
 		w.Header().Set("Retry-After", "300")
 		return fail(http.StatusTooManyRequests, "too many attempts, try again in a few minutes")
 	}

@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { h, svg, fill, cap, RANGES } from './lib.js';
+import { localInput, h, svg, fill, cap, RANGES } from './lib.js';
 import { glide } from './motion.js';
 import { hot, combo } from './keys.js';
 
@@ -30,6 +30,16 @@ export const loading = () => h('div', { class: 'loading', role: 'status' }, h('s
 export function button(label, props = {}, name) {
   const { class: cls = '', hotkey, keys, ...rest } = props;
   return h('button', { type: 'button', class: `btn ${cls}`, ...(hotkey && hot(hotkey)), ...rest }, name && icon(name), h('span', {}, label), hotkey && combo(hotkey), keys && combo(...keys));
+}
+// The browser saves these itself, so that a large file never has to fit into the page.
+export const exportLinks = (path, params) => h('span', { class: 'group export' }, icon('download'), ['csv', 'json'].map((format) => h('a', { class: 'link', download: '', href: `/api/v1${path}?${new URLSearchParams({ ...params, format })}`, title: `${t('Download as')} ${format.toUpperCase()}` }, format.toUpperCase())));
+export function choosePeriod(from, to, done) {
+  const at = (v) => h('input', { class: 'field', type: 'datetime-local', required: true, value: localInput(v) }), x = at(from), y = at(to), msg = h('div');
+  const box = dialog(t('Choose a period'), h('form', { class: 'form', onsubmit: (e) => {
+    e.preventDefault();
+    if (y.value <= x.value) { fill(msg, problem(new Error(t('The end must be after the beginning.')))); return; }
+    box.close(); done(new Date(x.value).toISOString(), new Date(y.value).toISOString());
+  } }, field(t('From'), x), field(t('Until'), y), msg, h('div', { class: 'actions' }, h('button', { class: 'btn primary' }, t('Show')))));
 }
 export const iconButton = (name, label, onclick, props = {}) => h('button', { type: 'button', class: 'btn icononly', 'aria-label': label, title: label, onclick, ...props }, icon(name));
 

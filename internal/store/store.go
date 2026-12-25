@@ -5,18 +5,21 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 
 	"yamori/internal/detect"
 	"yamori/internal/event"
@@ -24,6 +27,22 @@ import (
 )
 
 var ErrNotFound = errors.New("not found")
+
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("in_net", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		text, _ := args[0].(string)
+		network, _ := args[1].(string)
+		if text == "" || text[0] != ':' && (text[0] < '0' || text[0] > '9') && !strings.Contains(text, ":") {
+			return int64(0), nil
+		}
+		ip, err1 := netip.ParseAddr(text)
+		net, err2 := netip.ParsePrefix(network)
+		if err1 == nil && err2 == nil && net.Contains(ip.Unmap().WithZone("")) {
+			return int64(1), nil
+		}
+		return int64(0), nil
+	})
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS events (
@@ -41,6 +60,20 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts, seq);
 CREATE INDEX IF NOT EXISTS events_src ON events(src_ip, ts) WHERE src_ip IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_user ON events(user, ts) WHERE user IS NOT NULL;
+CREATE TABLE IF NOT EXISTS evidence (
+	seq INTEGER PRIMARY KEY,
+	id TEXT NOT NULL UNIQUE,
+	ts INTEGER NOT NULL,
+	received INTEGER NOT NULL,
+	product TEXT, service TEXT, category TEXT, host TEXT,
+	message TEXT NOT NULL,
+	fields TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS logins (
+	account TEXT NOT NULL, network TEXT NOT NULL,
+	first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+	PRIMARY KEY (account, network)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS alerts (
 	id TEXT PRIMARY KEY,
 	rule_id TEXT NOT NULL, title TEXT NOT NULL, level TEXT NOT NULL, kind TEXT NOT NULL,
@@ -399,7 +432,8 @@ func (s *Store) EventsByID(ctx context.Context, ids []string) ([]*event.Event, e
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.r.QueryContext(ctx, `SELECT `+eventCols+` FROM events WHERE id IN (SELECT value FROM json_each(?)) ORDER BY ts, seq`, toJSON(ids))
+	rows, err := s.r.QueryContext(ctx, `SELECT `+eventCols+` FROM events WHERE id IN (SELECT value FROM json_each(?1))
+		UNION ALL SELECT `+eventCols+` FROM evidence WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY ts, seq`, toJSON(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -555,7 +589,39 @@ func affected(res sql.Result, err error) error {
 
 // PurgeAlerts deletes finished alerts older than the cutoff. Unresolved ones are kept.
 func (s *Store) PurgeAlerts(ctx context.Context, before time.Time) error {
-	_, err := s.w.ExecContext(ctx, `DELETE FROM alerts WHERE last_seen<? AND status IN ('resolved','false_positive')`, before.UnixMicro())
+	if _, err := s.w.ExecContext(ctx, `DELETE FROM alerts WHERE last_seen<? AND status IN ('resolved','false_positive')`, before.UnixMicro()); err != nil {
+		return err
+	}
+	_, err := s.w.ExecContext(ctx, `DELETE FROM evidence WHERE id NOT IN (SELECT value FROM alerts, json_each(alerts.event_ids))`)
+	return err
+}
+
+// evict deletes the events that sel selects, at most 5000, and moves those that an alert names
+// to a table of their own. An alert without its events would say nothing any more.
+func (s *Store) evict(ctx context.Context, sel string, args ...any) (int64, error) {
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	sel = `SELECT seq FROM events ` + sel + ` LIMIT 5000`
+	const cols = `id,ts,received,product,service,category,host,message,fields` // seq is used again when all events are gone
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO evidence(`+cols+`) SELECT `+cols+` FROM events WHERE seq IN (`+sel+`) AND id IN (SELECT id FROM temp.named) ORDER BY ts, seq`, args...); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM events WHERE seq IN (`+sel+`)`, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, tx.Commit()
+}
+
+// nameEvidence collects the events that alerts name, once for a whole cleanup. There is only one
+// writing connection, so the temporary table is always the same.
+func (s *Store) nameEvidence(ctx context.Context) error {
+	_, err := s.w.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS named (id TEXT PRIMARY KEY) WITHOUT ROWID; DELETE FROM temp.named;
+		INSERT OR IGNORE INTO temp.named SELECT value FROM alerts, json_each(alerts.event_ids)`)
 	return err
 }
 
@@ -564,13 +630,15 @@ func (s *Store) Purge(ctx context.Context, before time.Time) (int64, error) {
 	if _, err := s.w.ExecContext(ctx, `DELETE FROM streams WHERE updated < ?`, before.UnixMicro()); err != nil {
 		return 0, err
 	}
+	if err := s.nameEvidence(ctx); err != nil {
+		return 0, err
+	}
 	var total int64
 	for {
-		res, err := s.w.ExecContext(ctx, `DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE ts < ? LIMIT 5000)`, before.UnixMicro())
+		n, err := s.evict(ctx, `WHERE ts < ? ORDER BY ts, seq`, before.UnixMicro())
 		if err != nil {
 			return total, err
 		}
-		n, _ := res.RowsAffected()
 		if total += n; n < 5000 {
 			break
 		}
@@ -604,21 +672,27 @@ func (s *Store) Usage(ctx context.Context) (used int64, oldest time.Time, err er
 }
 
 // Shrink deletes the oldest events while more than limit bytes are in use. It then goes on to
-// nine tenths of it, so that it does not have to run for every new batch.
+// nine tenths of it, so that it does not have to run for every new batch. Evidence of alerts may
+// take up a quarter of the space. Otherwise whoever causes many alerts could push out all else.
 func (s *Store) Shrink(ctx context.Context, limit int64) (total int64, err error) {
 	for goal := limit; ; goal = limit / 10 * 9 {
 		used, _, err := s.Usage(ctx)
+		if err == nil && used > goal && total == 0 {
+			if err = s.nameEvidence(ctx); err == nil {
+				_, err = s.w.ExecContext(ctx, `DELETE FROM evidence WHERE seq IN (SELECT seq FROM
+					(SELECT seq, sum(length(message)+length(fields)) OVER (ORDER BY ts DESC, seq DESC) AS size FROM evidence) WHERE size > ?)`, limit/4)
+			}
+		}
 		if err == nil && used <= goal && total > 0 {
 			_, err = s.w.ExecContext(ctx, `DELETE FROM hosts WHERE last_seen < (SELECT min(ts) FROM events)`)
 		}
 		if err != nil || used <= goal {
 			return total, err
 		}
-		res, err := s.w.ExecContext(ctx, `DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY ts, seq LIMIT 5000)`)
+		n, err := s.evict(ctx, `ORDER BY ts, seq`)
 		if err != nil {
 			return total, err
 		}
-		n, _ := res.RowsAffected()
 		if total += n; n == 0 {
 			return total, nil // what is left are alerts and settings
 		}
@@ -693,4 +767,23 @@ func (s *Store) counts(ctx context.Context, q string, args ...any) ([]Count, err
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// Recent returns the newest events since a time, at most limit, oldest first, and the alerts that
+// are still open from that time.
+func (s *Store) Recent(ctx context.Context, since time.Time, limit int) ([]*event.Event, []detect.Alert, error) {
+	evs, _, err := s.Events(ctx, Search{Filter: query.Filter{SQL: "1"}, From: since, To: time.Now().Add(time.Hour), Limit: limit})
+	if err != nil {
+		return nil, nil, err
+	}
+	slices.Reverse(evs)
+	stored, err := s.Alerts(ctx, AlertQuery{Status: "active", From: since, Limit: limit})
+	if err != nil {
+		return nil, nil, err
+	}
+	open := make([]detect.Alert, len(stored))
+	for i, a := range stored {
+		open[i] = a.Alert
+	}
+	return evs, open, nil
 }

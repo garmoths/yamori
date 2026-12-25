@@ -14,7 +14,7 @@ import (
 const Name = "Yamori"
 
 // Number is raised with every release. CHANGELOG.md names what changed.
-const Number = "0.14.0"
+const Number = "0.15.0"
 
 // Commit returns the start of the revision this program was built from, or "".
 var Commit = sync.OnceValue(func() string {

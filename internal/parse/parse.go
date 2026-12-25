@@ -107,7 +107,7 @@ func JSON(line string, now time.Time) (*event.Event, error) {
 		return nil, err
 	}
 	ev.Fields = fields
-	for _, k := range []string{"@timestamp", "timestamp", "time", "UtcTime", "eventTime", "ts"} {
+	for _, k := range []string{"@timestamp", "timestamp", "time", "UtcTime", "eventTime", "ts", "time_iso8601", "time_local", "StartUTC"} {
 		t, ok := epoch(fields[k])
 		if s, text := fields[k].(string); text {
 			t, ok = parseTime(s, time.UTC)
@@ -121,6 +121,15 @@ func JSON(line string, now time.Time) (*event.Event, error) {
 	if ev.Message = first(fields, "message", "msg"); ev.Message == "" {
 		ev.Message = line
 	}
+	if ev.Source != (event.LogSource{}) { // whoever names the source also knows the names of the fields
+		return ev, nil
+	}
+	if webRequest(ev) {
+		ev.Message, ev.Host = line, first(fields, "hostname", "host.name") // "host" is the site that was asked for
+	} else {
+		suricata(ev)
+	}
+	adopt(fields)
 	return ev, nil
 }
 

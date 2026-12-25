@@ -1,6 +1,6 @@
 import { t } from '../i18n.js';
 import { h, fill, api, stamp, hhmm, count, quote, searchLink, since, toast } from '../lib.js';
-import { problem, loading, empty, page, button, icon, iconButton, ranges, dialog, field, ask } from '../ui.js';
+import { problem, loading, empty, page, button, icon, iconButton, exportLinks, choosePeriod, ranges, dialog, field, ask } from '../ui.js';
 import { activity } from '../charts.js';
 import { combo } from '../keys.js';
 
@@ -28,7 +28,7 @@ export function search({ params, go, user }) {
   const summarize = async () => {
     try {
       const { summary: s, from: x, to: y } = await api(`/events/summary?${new URLSearchParams({ q, from: a, to: b })}`);
-      total.textContent = `${count(s.total)} ${t('events')}`;
+      fill(total, `${count(s.total)}${s.since ? '+' : ''} ${t('events')}`, s.since && h('small', { class: 'dim' }, ` ${t('Counted back to')} ${stamp(s.since)}`));
       fill(chart, activity({ buckets: s.buckets, from: x, to: y, height: 74, open: (m, n) => run(input.value, { from: m.toISOString(), to: n.toISOString() }) }));
       fill(facets, s.facets.map((f) => h('section', {}, h('h2', {}, t(FIELDS[f.field])), h('ul', {}, f.values.map((v) => h('li', {}, h('button', { type: 'button', title: `${f.field}: ${v.key}`, onclick: () => add(f.field, v.key) }, h('span', { class: 'mono' }, v.key), h('span', { class: 'num dim' }, count(v.count)), h('i', { style: { width: `${v.count / f.values[0].count * 100}%` } })), iconButton('close', `${t('Exclude')} ${v.key}`, () => add(f.field, v.key, true)))))),
       ), s.total > s.sampled && h('p', { class: 'hint' }, `${t('Counted on the newest')} ${count(s.sampled)}`));
@@ -50,10 +50,11 @@ export function search({ params, go, user }) {
       try { await api('/searches', { method: 'POST', body: { name: name.value, query: input.value } }); box.close(); listSaved(); } catch (x) { fill(msg, problem(x)); }
     } }, field(t('Name'), name), h('p', { class: 'mono raw dim' }, input.value), msg, h('div', { class: 'actions' }, h('button', { class: 'btn primary' }, t('Save')))));
   };
+  const period = () => choosePeriod(a, to || Date.now(), (x, y) => run(input.value, { from: x, to: y }));
   load(); summarize(); listSaved();
-  return { el: [page(t('Events'), null, from && button(`${stamp(from)} – ${hhmm(to || Date.now())}`, { 'aria-pressed': 'true', title: t('Remove the period'), onclick: () => run(input.value, { range }) }, 'close'), ranges(from ? '' : range, (r) => run(input.value, { range: r }))),
+  return { el: [page(t('Events'), null, from && button(`${stamp(from)} – ${hhmm(to || Date.now())}`, { 'aria-pressed': 'true', title: t('Remove the period'), onclick: () => run(input.value, { range }) }, 'close'), button(t('Period'), { title: t('Choose a period'), onclick: period }), ranges(from ? '' : range, (r) => run(input.value, { range: r }))),
     h('form', { class: 'query', onsubmit: (e) => { e.preventDefault(); run(); } }, icon('search'), input, combo('/'), user.role !== 'viewer' && q && iconButton('save', t('Save this search'), save), h('button', { class: 'btn primary' }, t('Find'))), saved,
-    h('div', { class: 'explore' }, facets, h('div', { class: 'panel' }, h('header', {}, total, h('span', { class: 'dim' }, t('Drag over the chart to zoom in'))), chart, out, h('p', { class: 'pad' }, more)))] };
+    h('div', { class: 'explore' }, facets, h('div', { class: 'panel' }, h('header', {}, total, h('span', { class: 'dim' }, t('Drag over the chart to zoom in')), exportLinks('/events/export', { q, from: a, to: b })), chart, out, h('p', { class: 'pad' }, more)))] };
 }
 
 export function eventRow(e, add) {

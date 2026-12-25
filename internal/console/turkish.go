@@ -71,7 +71,7 @@ var turkish = map[string]string{
 	"Will someone look at the alerts every day? Then more rules are worth it, they are a download of 3 MB. [y/N] ": "Alarmlara her gün bakan biri olacak mı? Olacaksa daha çok kural işe yarar, 3 MB indirilir. [e/H] ",
 	"The rules were not added: %s\nYou can choose them later on the Rules page.":                                   "Kurallar eklenemedi: %s\nDaha sonra Kurallar sayfasından seçebilirsin.",
 	"The rules were added.": "Kurallar eklendi.",
-	"Webhook address for messages in Slack, Discord or Mattermost (Enter for none): ": "Slack, Discord veya Mattermost bildirimi için webhook adresi (yoksa Enter): ",
+	"Webhook address for messages in Slack, Discord, Mattermost, Telegram or ntfy (Enter for none): ": "Slack, Discord, Mattermost, Telegram veya ntfy bildirimi için webhook adresi (yoksa Enter): ",
 	"A test message was sent.":                     "Deneme mesajı gönderildi.",
 	"That did not work: %s":                        "Olmadı: %s",
 	"Run this on the other server within an hour:": "Bir saat içinde diğer sunucuda şunu çalıştır:",

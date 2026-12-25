@@ -11,13 +11,14 @@ import (
 // Lists is an immutable set of indicators. A nil *Lists matches nothing.
 type Lists struct {
 	exact map[string]string // address, domain or hash -> name of its list
+	links map[string]string // host and path
 	nets  map[netip.Prefix]string
 	bits  map[bool][]int // prefix lengths in use, by whether the address is IPv4
 }
 
 // NewLists builds the lookup tables. byName maps a list name to indicators from Parse.
 func NewLists(byName map[string][]string) *Lists {
-	l := &Lists{exact: map[string]string{}, nets: map[netip.Prefix]string{}, bits: map[bool][]int{}}
+	l := &Lists{exact: map[string]string{}, links: map[string]string{}, nets: map[netip.Prefix]string{}, bits: map[bool][]int{}}
 	seen := map[netip.Prefix]bool{}
 	for name, items := range byName {
 		for _, it := range items {
@@ -27,6 +28,10 @@ func NewLists(byName map[string][]string) *Lists {
 					seen[k] = true
 					l.bits[p.Addr().Is4()] = append(l.bits[p.Addr().Is4()], p.Bits())
 				}
+				continue
+			}
+			if strings.Contains(it, "/") {
+				l.links[it] = name
 				continue
 			}
 			l.exact[it] = name
@@ -48,13 +53,23 @@ const maxScan = 16 << 10
 // Match looks at every word of every field, so it also finds the domain inside
 // "curl http://bad.example/x | sh". Of several hits the alphabetically first is returned.
 func (l *Lists) Match(ev *event.Event) (indicator, list string, ok bool) {
-	if l == nil || len(l.exact)+len(l.nets) == 0 {
+	if l == nil || len(l.exact)+len(l.nets)+len(l.links) == 0 {
 		return "", "", false
 	}
 	budget := maxScan
 	look := func(s string) {
 		s = s[:min(len(s), budget)]
 		budget -= len(s)
+		for rest := s; len(l.links) > 0; {
+			_, after, found := strings.Cut(rest, "://")
+			if !found {
+				break
+			}
+			if hit := link(after); l.links[hit] != "" && (!ok || hit < indicator) {
+				indicator, list, ok = hit, l.links[hit], true
+			}
+			rest = after
+		}
 		words(s, func(w string) {
 			if hit, name := l.word(w); name != "" && (!ok || hit < indicator) {
 				indicator, list, ok = hit, name, true
@@ -81,6 +96,21 @@ func (l *Lists) Match(ev *event.Event) (indicator, list string, ok bool) {
 		}
 	}
 	return indicator, list, ok
+}
+
+// link reads the host and the path of an address up to where it ends in a text. The host has no
+// upper case letters and no port, the path stays as it is.
+func link(s string) string {
+	if i := strings.IndexAny(s, " \t\r\n\"'<>|;,)#`"); i >= 0 {
+		s = s[:i]
+	}
+	host, path, _ := strings.Cut(s, "/")
+	host = strings.ToLower(host[strings.LastIndexByte(host, '@')+1:])
+	host, _, _ = strings.Cut(host, ":")
+	if path = strings.TrimRight(path, "."); path == "" {
+		return ""
+	}
+	return strings.TrimSuffix(host, ".") + "/" + path
 }
 
 func words(s string, f func(string)) {
@@ -151,7 +181,7 @@ func (l *Lists) address(ip netip.Addr) (indicator, list string) {
 var (
 	domain = regexp.MustCompile(`^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+(?:xn--[a-z0-9-]{0,58}[a-z0-9]|[a-z]{2,63})$`)
 	hash   = regexp.MustCompile(`^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$`)
-	refang = strings.NewReplacer("[.]", ".", "(.)", ".", "[:]", ":", "hxxp", "http", "hXXp", "http")
+	refang = strings.NewReplacer("[.]", ".", "(.)", ".", "[:]", ":", "hxxp", "http", "hXXp", "http", "HXXP", "http")
 )
 
 // Parse reads the usual formats of public feeds: one indicator per line, CSV, or a hosts file,
@@ -186,7 +216,17 @@ func Parse(text string) (items, skipped []string) {
 }
 
 func normalize(s string) string {
-	s = strings.ToLower(refang.Replace(strings.Trim(s, `"'`)))
+	s = refang.Replace(strings.Trim(s, `"'`))
+	if _, rest, ok := strings.Cut(s, "://"); ok {
+		// Only this page is known to be bad. Its host may be GitHub or Google Drive. An address
+		// without a name is another matter: ordinary sites have one.
+		if l := link(rest); l != "" {
+			if host, _, _ := strings.Cut(l, "/"); len(l) <= 2000 && domain.MatchString(host) {
+				return l
+			}
+		}
+	}
+	s = strings.ToLower(s)
 	if _, rest, ok := strings.Cut(s, "://"); ok {
 		s, _, _ = strings.Cut(rest, "/")
 		s = s[strings.LastIndexByte(s, '@')+1:]

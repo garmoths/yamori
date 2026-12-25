@@ -183,6 +183,67 @@ func TestPurge(t *testing.T) {
 	}
 }
 
+// What an alert is about can still be read when the other events of that time are gone.
+func TestEvidenceOutlivesEvents(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	old := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	put := func(id string, size int) {
+		t.Helper()
+		var evs []*event.Event
+		for i := range 5 {
+			evs = append(evs, &event.Event{ID: fmt.Sprint(id, i), Time: old.Add(time.Duration(i) * time.Second), Received: old, Host: "h", Message: strings.Repeat("x", size), Fields: map[string]any{"n": int64(i)}})
+		}
+		if err := s.Save(ctx, evs, []detect.Alert{{ID: id, RuleID: "r", Title: "t", Level: "low", FirstSeen: old, LastSeen: old, EventIDs: []string{id + "1", id + "3"}}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func(id string) int {
+		t.Helper()
+		evs, err := s.EventsByID(ctx, []string{id + "0", id + "1", id + "2", id + "3"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(evs)
+	}
+	put("a", 10)
+	if n, err := s.Purge(ctx, time.Now()); n != 5 || err != nil {
+		t.Fatalf("purged %d, %v", n, err)
+	}
+	put("b", 10) // the numbers of the deleted rows are used again
+	if n, err := s.Shrink(ctx, 40_000); n != 5 || err != nil {
+		t.Fatalf("shrunk %d, %v", n, err)
+	}
+	if left("b") != 2 {
+		t.Errorf("evidence left: %d of the second alert, want 2", left("b"))
+	}
+	if _, err := s.Purge(ctx, time.Now()); err != nil || left("a") != 2 {
+		t.Errorf("evidence left: %d of the first alert, want 2, %v", left("a"), err)
+	}
+	if evs, _, err := s.Events(ctx, Search{Filter: query.Filter{SQL: "1"}, From: old, To: time.Now(), Limit: 10}); err != nil || len(evs) != 0 {
+		t.Errorf("%d events are still found, %v", len(evs), err)
+	}
+	// It goes with the alert.
+	done := "resolved"
+	if err := s.UpdateAlerts(ctx, []string{"a"}, Change{Status: &done}, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeAlerts(ctx, time.Now()); err != nil || left("a") != 0 || left("b") != 2 {
+		t.Errorf("after deleting the alert: %d and %d, %v", left("a"), left("b"), err)
+	}
+	// Large evidence cannot fill the space.
+	put("c", 200_000)
+	if _, err := s.Shrink(ctx, 1_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Purge(ctx, time.Now()); err != nil || left("c") != 2 {
+		t.Fatalf("large evidence: %d, %v", left("c"), err)
+	}
+	if _, err := s.Shrink(ctx, 300_000); err != nil || left("c") != 0 {
+		t.Errorf("evidence over a quarter of the limit: %d left, %v", left("c"), err)
+	}
+}
+
 func TestAuditDetectsTampering(t *testing.T) {
 	for name, stmt := range map[string]string{
 		"edit":    `UPDATE audit SET actor='someone' WHERE seq=2`,

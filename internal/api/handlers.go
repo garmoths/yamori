@@ -65,29 +65,34 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := time.Now().In(zone(r))
 	var evs []*event.Event
 	unparsed := 0
 	next := start
 	for line := range bytes.Lines(data) {
 		at := next
 		next += int64(len(line))
-		ev, err := parse.Line(format, string(line), now)
-		if errors.Is(err, parse.ErrEmpty) {
-			continue
+		for i, text := range parse.Split(format, string(line)) {
+			ev, err := parse.Line(format, text, now)
+			if errors.Is(err, parse.ErrEmpty) {
+				continue
+			}
+			if err != nil {
+				unparsed++
+				ev = parse.Raw(text, format, err, now)
+			} else if strings.EqualFold(strings.TrimSpace(ev.Source.Product), "yamori") {
+				ev.Source.Product = "external" // only the server itself may report as yamori
+			}
+			if ev.Host == "" { // web server and audit logs do not name their machine
+				ev.Host = agent
+			}
+			ev.Fields["agent"] = agent // provenance is set by the server, never by the sender
+			evs = append(evs, ev)
+			from.Offsets = append(from.Offsets, at+int64(i))
 		}
-		if err != nil {
-			unparsed++
-			ev = parse.Raw(string(line), format, err, now)
-		} else if strings.EqualFold(strings.TrimSpace(ev.Source.Product), "yamori") {
-			ev.Source.Product = "external" // only the server itself may report as yamori
+		if len(evs) > maxLines {
+			return fail(http.StatusRequestEntityTooLarge, "batch exceeds 50000 lines")
 		}
-		if ev.Host == "" { // web server and audit logs do not name their machine
-			ev.Host = agent
-		}
-		ev.Fields["agent"] = agent // provenance is set by the server, never by the sender
-		evs = append(evs, ev)
-		from.Offsets = append(from.Offsets, at)
 	}
 	from.End = next
 	s.touch(tok, now)
@@ -124,6 +129,16 @@ func (s *Server) touch(tok string, now time.Time) {
 	if err := s.store.TouchToken(context.Background(), hash, now); err != nil {
 		slog.Error("sender activity not stored", "err", err)
 	}
+}
+
+// zone is the time zone of the agent's machine. Many logs give the local time without naming it.
+func zone(r *http.Request) *time.Location {
+	t, err := time.Parse("-07:00", r.Header.Get("Yamori-Zone"))
+	if err != nil {
+		return time.Local
+	}
+	_, offset := t.Zone()
+	return time.FixedZone("", offset)
 }
 
 var streamFormat = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -260,10 +275,14 @@ func (s *Server) deleteMute(w http.ResponseWriter, r *http.Request, u store.User
 	if err != nil {
 		return err
 	}
+	name, err := s.store.NameOf(r.Context(), "mute", id)
+	if err != nil {
+		return err
+	}
 	if err := s.store.DeleteMute(r.Context(), id); err != nil {
 		return err
 	}
-	if err := s.store.Audit(r.Context(), u.Name, "mute.delete", strconv.FormatInt(id, 10), "", s.clientIP(r)); err != nil {
+	if err := s.store.Audit(r.Context(), u.Name, "mute.delete", name, "", s.clientIP(r)); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, struct{}{})
@@ -320,10 +339,14 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, u store.Use
 	if err != nil {
 		return err
 	}
+	name, err := s.store.NameOf(r.Context(), "token", id)
+	if err != nil {
+		return err
+	}
 	if err := s.store.RevokeToken(r.Context(), id); err != nil {
 		return err
 	}
-	if err := s.store.Audit(r.Context(), u.Name, "token.revoke", strconv.FormatInt(id, 10), "", s.clientIP(r)); err != nil {
+	if err := s.store.Audit(r.Context(), u.Name, "token.revoke", name, "", s.clientIP(r)); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, struct{}{})
@@ -384,10 +407,14 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, u store.User
 	if in.Disabled {
 		detail += ", disabled"
 	}
+	name, err := s.store.NameOf(r.Context(), "user", id)
+	if err != nil {
+		return err
+	}
 	if err := s.store.UpdateUser(r.Context(), id, in.Role, in.Disabled, hash); err != nil {
 		return err
 	}
-	if err := s.store.Audit(r.Context(), u.Name, "user.update", strconv.FormatInt(id, 10), detail, s.clientIP(r)); err != nil {
+	if err := s.store.Audit(r.Context(), u.Name, "user.update", name, detail, s.clientIP(r)); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, struct{}{})

@@ -1,4 +1,4 @@
-import { t } from '../i18n.js';
+import { t, lang as ui } from '../i18n.js';
 import { h, fill, api, ago, stamp, count, toast, searchLink, since } from '../lib.js';
 import { problem, loading, empty, page, panel, button, icon, dialog, ask, copyButton, field, ranges } from '../ui.js';
 import { form } from './admin.js';
@@ -76,16 +76,20 @@ export function settings({ user }) {
       const [s, sys] = await Promise.all([api('/settings'), api('/system')]);
       const save = async (body) => { await api('/settings', { method: 'PATCH', body }); await load(); };
       const address = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', placeholder: 'https://hooks.slack.com/services/…', required: !s.webhook });
+      const lang = h('select', { class: 'field' }, [['en', 'English'], ['tr', 'Türkçe']].map(([v, label]) => h('option', { value: v, selected: v === (s.webhook_lang || (s.webhook ? 'en' : ui)) }, label)));
+      const link = h('input', { class: 'field mono', type: 'url', value: s.public_url, placeholder: location.origin, maxlength: 200 });
+      const d = s.delivery;
       const level = h('select', { class: 'field' }, [['critical', 'Only critical'], ['high', 'High and above'], ['medium', 'Medium and above'], ['low', 'Low and above']].map(([v, label]) => h('option', { value: v, selected: v === s.webhook_level }, t(label))));
       const force = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: s.require_mfa, 'aria-label': t('Require two-step login'), onchange: async () => {
         try { await save({ require_mfa: force.checked }); toast(t(force.checked ? 'Two-step login is required now' : 'Two-step login is optional now'), ''); } catch (e) { toast(t('Not saved'), e.message); force.checked = s.require_mfa; }
       } });
       fill(box, panel(t('System'), null, system(sys)),
         panel(t('Chat notifications'), h('span', { class: 'state' }, h('i', { class: `dot bg-${s.webhook ? 'good' : 'low'}` }), s.webhook || t('Off')),
-          h('p', { class: 'pad dim' }, t('Sends new alerts to Slack, Mattermost or Discord. A burst becomes one message.')),
+          h('p', { class: 'pad dim' }, t('Sends new alerts to Slack, Mattermost, Discord, Telegram or ntfy. A burst becomes one message.')),
+          d?.problem ? h('p', { class: 'pad warn' }, `${t('Not delivered')}: ${t(d.problem)}`, d.waiting > 0 && `. ${count(d.waiting)} ${t('alerts are waiting and will be sent later.')}`) : d?.sent && h('p', { class: 'pad dim' }, `${t('Last message')}: ${ago(d.sent)}`),
           s.webhook_fixed && h('p', { class: 'pad warn' }, t('Another address was given when the server was started. It keeps receiving alerts too.')),
-          form([field(t(s.webhook ? 'New webhook address' : 'Webhook address'), address, t('Stored encrypted and never shown again.')), field(t('Which alerts'), level)], 'Save', async () => {
-            await save({ webhook_level: level.value, ...(address.value && { webhook: address.value }) }); toast(t('Settings saved'), '');
+          form([field(t(s.webhook ? 'New webhook address' : 'Webhook address'), address, t('Stored encrypted and never shown again.')), h('details', { class: 'help' }, h('summary', {}, t('Address for Telegram and ntfy')), h('p', { class: 'mono raw' }, 'https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>'), h('p', { class: 'mono raw' }, 'https://ntfy.sh/<topic>'), h('p', {}, t('For an ntfy server of your own, write ntfy+ in front of the address.'))), field(t('Which alerts'), level), field(t('Language of the messages'), lang), field(t('Address of this server'), link, t('Messages link to the alert when it is set.'))], 'Save', async () => {
+            await save({ webhook_level: level.value, webhook_lang: lang.value, public_url: link.value, ...(address.value && { webhook: address.value }) }); toast(t('Settings saved'), '');
           }),
           s.webhook && h('div', { class: 'pad group' }, button(t('Send a test message'), { onclick: async () => { try { await api('/settings/webhook/test', { method: 'POST' }); toast(t('Test message sent'), s.webhook); } catch (e) { toast(t('Not delivered'), e.message); } } }),
             button(t('Turn off'), { class: 'quiet', onclick: async () => { if (await ask(t('Turn off notifications?'), t('The address is deleted.'), t('Turn off'))) save({ webhook: '' }).catch((e) => toast(t('Not saved'), e.message)); } }))),

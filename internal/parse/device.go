@@ -39,6 +39,7 @@ func Device(line string, now time.Time) (*event.Event, error) {
 	}
 	ev := &event.Event{Fields: map[string]any{}}
 	switch m := cisco.FindStringSubmatch(body); {
+	case strings.HasPrefix(body, "CEF:") && readCEF(ev, body):
 	case m != nil:
 		readCisco(ev, m, now)
 	case fortigate.MatchString(body):

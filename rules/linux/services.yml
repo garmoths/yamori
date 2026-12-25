@@ -1,0 +1,74 @@
+title: Mail Or FTP Login Failed
+id: 6a0e4a57-0b0f-5c5e-9a77-6b1f0f2f4c01
+name: service_login_failed
+status: stable
+description: Building block for the correlations below.
+level: low
+logsource:
+  product: linux
+detection:
+  selection:
+    action: login
+    outcome: failure
+    login_type:
+      - mail
+      - ftp
+  condition: selection
+---
+title: Mail Or FTP Login Succeeded
+id: 6a0e4a57-0b0f-5c5e-9a77-6b1f0f2f4c02
+name: service_login_success
+status: stable
+description: Building block for the correlation below.
+level: informational
+logsource:
+  product: linux
+detection:
+  selection:
+    action: login
+    outcome: success
+    login_type:
+      - mail
+      - ftp
+  condition: selection
+---
+title: Password Guessing Against A Mail Or FTP Server
+id: 6a0e4a57-0b0f-5c5e-9a77-6b1f0f2f4c03
+name: service_bruteforce
+status: stable
+description: Many failed logins to Dovecot, Postfix or vsftpd from one address.
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+correlation:
+  type: event_count
+  rules:
+    - service_login_failed
+  group-by:
+    - src_ip
+  timespan: 10m
+  condition:
+    gte: 15
+falsepositives:
+  - A mail program that keeps trying an old password
+---
+title: Mail Or FTP Login After Password Guessing
+id: 6a0e4a57-0b0f-5c5e-9a77-6b1f0f2f4c04
+name: service_bruteforce_success
+status: stable
+description: An address that was guessing passwords has logged in. Treat the account as compromised.
+level: critical
+tags:
+  - attack.initial_access
+  - attack.t1078
+  - attack.credential_access
+  - attack.t1110
+correlation:
+  type: temporal_ordered
+  rules:
+    - service_bruteforce
+    - service_login_success
+  group-by:
+    - src_ip
+  timespan: 30m

@@ -113,9 +113,12 @@
 
 - "Stored" means handed to the operating system. SQLite runs with `synchronous=NORMAL`, so a power failure, unlike a process crash, can lose the most recent transactions.
 - Repeats are only recognized for senders that give a position, as `yamori ship` does. Other clients that retry can create duplicates.
-- Correlation windows live in memory and start empty after a restart. A rule change only empties those that it concerns.
+- Correlation windows live in memory. After a restart they are filled again from the last hour, at most 20,000 events, so slower attacks start from zero. A rule change only empties those that it concerns.
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
-- Syslog lines without a time zone are read in the server's time zone.
+- Lines without a time zone are read in the zone of the agent, and those of network devices in the zone of the server.
+- A login counts as new by its network, /16 for IPv4 and /32 for IPv6. A thief who uses the same provider in the same region is not noticed.
+- The formats of Dovecot, Postfix, vsftpd, Caddy, Traefik, Suricata and CEF were tested with samples written from documentation, not with logs from real systems.
+- Evidence of alerts may take up a quarter of the storage limit. Beyond that the oldest is deleted, so an attacker who causes very many alerts can still push it out.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing. The mapping of Windows event logs to rule categories is built in.
 - 9 of 278 public attack recordings raise no alert of medium severity or higher, even with the community rules.
 - Windows rules were measured on lab recordings and on two ordinary test machines. Their false alarm rate on busy servers and domain controllers is unknown.

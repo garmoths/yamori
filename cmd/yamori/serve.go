@@ -65,14 +65,14 @@ func serve(args []string) error {
 	f.StringVar(&o.downloads, "downloads", "", "directory with programs for other systems, such as yamori-linux-arm64, for machines that join (default: downloads below -data)")
 	f.StringVar(&o.proxies, "trusted-proxies", "", "comma separated CIDRs whose X-Forwarded-For is trusted")
 	f.BoolVar(&o.secure, "secure-cookies", false, "set when a proxy terminates TLS")
-	f.StringVar(&o.webhookFile, "webhook-file", "", "file holding a Slack, Mattermost or Discord webhook address for new alerts")
+	f.StringVar(&o.webhookFile, "webhook-file", "", "file holding a Slack, Mattermost, Discord, Telegram or ntfy address for new alerts")
 	f.StringVar(&o.webhookLevel, "webhook-level", "high", "lowest severity sent to the webhook")
 	f.DurationVar(&o.retention, "retention", 30*24*time.Hour, "delete events older than this")
 	f.Float64Var(&o.maxSize, "max-size", 10, "delete the oldest events when the database grows beyond this many gigabytes; 0 for no limit")
 	f.DurationVar(&o.alertRetention, "alert-retention", 365*24*time.Hour, "delete resolved alerts older than this; open ones are kept")
 	f.StringVar(&o.metrics, "metrics-addr", "", "serve Prometheus metrics, without sign-in, on this separate address")
 	f.StringVar(&o.syslog, "syslog-addr", "", "receive syslog from network devices on this address, over UDP and TCP")
-	f.StringVar(&o.syslogTLS, "syslog-tls-addr", "", "receive syslog over TLS on this address, with the certificate of -tls-cert")
+	f.StringVar(&o.syslogTLS, "syslog-tls-addr", "", "receive syslog over TLS on this address, with the same certificate")
 	f.StringVar(&o.syslogAllow, "syslog-allow", "", "comma separated CIDRs that may send syslog; required, because syslog has no sign-in")
 	f.IntVar(&o.queue, "queue", 100_000, "events held in memory before clients are told to retry")
 	if err := f.Parse(args); err != nil {
@@ -109,7 +109,17 @@ func listenUntil(ctx context.Context, o options) error {
 	if cfg.TrustedProxies, err = prefixes(o.proxies); err != nil {
 		return err
 	}
-	rcv, err := syslogConfig(o)
+	var current func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	if own != nil {
+		current = own.Certificate
+	} else if o.cert != "" {
+		files, err := selfcert.OpenFiles(o.cert, o.key)
+		if err != nil {
+			return err
+		}
+		current = files.Certificate
+	}
+	rcv, err := syslogConfig(o, current)
 	if err != nil {
 		return err
 	}
@@ -152,6 +162,7 @@ func listenUntil(ctx context.Context, o options) error {
 
 	srv := api.New(cfg, st)
 	if hook != nil {
+		hook.Outbox = srv.Outbox()
 		quit, done := context.WithCancel(context.Background())
 		var running sync.WaitGroup
 		running.Go(func() { hook.Run(quit) })
@@ -159,7 +170,13 @@ func listenUntil(ctx context.Context, o options) error {
 		defer done()
 	}
 	defer srv.FinishNotifications() // after the pipeline closes, which can raise the last alerts
-	pipe := pipeline.New(detect.New(engine), st, o.queue, srv.Notify)
+	det := detect.New(engine)
+	evs, open, err := st.Recent(context.Background(), time.Now().Add(-time.Hour), 20_000)
+	if err != nil {
+		return err
+	}
+	det.Warm(evs, open) // an attack in progress goes on where it was
+	pipe := pipeline.New(det, st, o.queue, srv.Notify)
 	defer pipe.Close() // runs before st.Close, so queued events are stored
 	if err := srv.Attach(pipe, manager); err != nil {
 		return err
@@ -196,11 +213,9 @@ func listenUntil(ctx context.Context, o options) error {
 	}
 	failed := make(chan error, 1)
 	go func() {
-		if own != nil {
-			hs.TLSConfig = &tls.Config{GetCertificate: own.Certificate, MinVersion: tls.VersionTLS12}
+		if current != nil {
+			hs.TLSConfig = &tls.Config{GetCertificate: current, MinVersion: tls.VersionTLS12}
 			failed <- hs.ServeTLS(ln, "", "")
-		} else if o.cert != "" {
-			failed <- hs.ServeTLS(ln, o.cert, o.key)
 		} else {
 			failed <- hs.Serve(ln)
 		}
@@ -248,7 +263,7 @@ func prefixes(list string) (out []netip.Prefix, err error) {
 	return out, nil
 }
 
-func syslogConfig(o options) (c receive.Config, err error) {
+func syslogConfig(o options, current func(*tls.ClientHelloInfo) (*tls.Certificate, error)) (c receive.Config, err error) {
 	c = receive.Config{Addr: o.syslog, TLSAddr: o.syslogTLS}
 	if c.Addr == "" && c.TLSAddr == "" {
 		return c, nil
@@ -260,14 +275,10 @@ func syslogConfig(o options) (c receive.Config, err error) {
 		return c, errors.New("syslog has no sign-in: name the networks of your devices with -syslog-allow, for example 10.0.5.0/24")
 	}
 	if c.TLSAddr != "" {
-		if o.cert == "" {
-			return c, errors.New("-syslog-tls-addr needs -tls-cert and -tls-key")
+		if current == nil {
+			return c, errors.New("-syslog-tls-addr needs -tls-auto, or -tls-cert and -tls-key")
 		}
-		pair, err := tls.LoadX509KeyPair(o.cert, o.key)
-		if err != nil {
-			return c, err
-		}
-		c.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+		c.TLS = &tls.Config{GetCertificate: current, MinVersion: tls.VersionTLS12}
 	}
 	return c, nil
 }

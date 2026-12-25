@@ -3,6 +3,7 @@ package detect
 
 import (
 	"container/list"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -22,6 +23,8 @@ const (
 	// dedupWindow folds repeats of one rule on the same entity into a single alert.
 	dedupWindow = 10 * time.Minute
 	maxEvidence = 50
+	// maxFold ends an alert that is repeated again and again, so that a new day brings a new one.
+	maxFold = 24 * time.Hour
 )
 
 // Alert is a detection result. Re-emitting an alert with the same ID updates it.
@@ -105,11 +108,13 @@ func (d *Detector) Process(ev *event.Event) []Alert {
 		}
 	}
 	for _, t := range d.cors {
-		a, fired := t.observe(ev, matched)
-		if !fired {
+		a, changed, fired := t.observe(ev, matched)
+		if fired {
+			matched[t.rule.ID] = true // lets correlations build on each other
+		}
+		if !changed {
 			continue
 		}
-		matched[t.rule.ID] = true // lets correlations build on each other
 		if !d.engine.Silent(t.rule.ID) {
 			out = append(out, a)
 		}
@@ -130,17 +135,8 @@ func (d *Detector) single(r *sigma.Rule, ev *event.Event) Alert {
 	key := groupKey(r.ID, entity["src_ip"], entity["user"], entity["host"], entity["threat_indicator"])
 	d.recent.mu.Lock()
 	defer d.recent.mu.Unlock()
-	if a, ok := d.recent.alerts.get(key); ok && ev.Time.Sub(a.LastSeen).Abs() < dedupWindow {
-		a.Count += times(ev)
-		if ev.Time.After(a.LastSeen) {
-			a.LastSeen = ev.Time
-		}
-		if ev.Time.Before(a.FirstSeen) {
-			a.FirstSeen = ev.Time
-		}
-		if len(a.EventIDs) < maxEvidence {
-			a.EventIDs = append(a.EventIDs, ev.ID)
-		}
+	if a, ok := d.recent.alerts.get(key); ok && ev.Time.Sub(a.LastSeen).Abs() < dedupWindow && ev.Time.Sub(a.FirstSeen) < maxFold {
+		a.extend(ev)
 		return a.clone()
 	}
 	a := &Alert{ID: event.NewID(), RuleID: r.ID, Title: r.Title, Level: r.Level, Kind: "rule", Tags: r.Tags,
@@ -155,9 +151,9 @@ func times(ev *event.Event) int {
 	return int(min(max(n, 1), 1_000_000))
 }
 
-// site shortens an IPv6 address to its /64 network for counting. One customer usually has at
+// Site shortens an IPv6 address to its /64 network for counting. One customer usually has at
 // least that many addresses and can use another one for every attempt.
-func site(s string) string {
+func Site(s string) string {
 	if strings.Count(s, ":") < 2 {
 		return s
 	}
@@ -167,6 +163,90 @@ func site(s string) string {
 	}
 	p, _ := ip.WithZone("").Prefix(64)
 	return p.String()
+}
+
+// extend adds one more event to an alert.
+func (a *Alert) extend(ev *event.Event) {
+	a.Count += times(ev)
+	if ev.Time.After(a.LastSeen) {
+		a.LastSeen = ev.Time
+	}
+	if ev.Time.Before(a.FirstSeen) {
+		a.FirstSeen = ev.Time
+	}
+	if len(a.EventIDs) < maxEvidence {
+		a.EventIDs = append(a.EventIDs, ev.ID)
+	}
+}
+
+// Forget makes the next match of the given alerts raise a new one. It is called when alerts are
+// closed: what happens afterwards must not disappear in an alert that nobody looks at any more.
+func (d *Detector) Forget(ids []string) {
+	closed := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		closed[id] = true
+	}
+	d.keep(func(_ string, a *Alert) *Alert {
+		if closed[a.ID] {
+			return nil
+		}
+		return a
+	})
+}
+
+// keep replaces every alert that may still grow with what f returns, or drops it for nil.
+func (d *Detector) keep(f func(kind string, a *Alert) *Alert) {
+	d.recent.mu.Lock()
+	for k, e := range d.recent.alerts.items {
+		it := e.Value.(*lruItem[*Alert])
+		if it.val = f("rule", it.val); it.val == nil {
+			d.recent.alerts.order.Remove(e)
+			delete(d.recent.alerts.items, k)
+		}
+	}
+	d.recent.mu.Unlock()
+	for _, t := range d.cors {
+		t.mu.Lock()
+		for _, e := range t.groups.items {
+			for w := e.Value.(*lruItem[*window]).val; w != nil; w = w.late {
+				if w.alert == nil {
+					continue
+				}
+				if w.alert = f("correlation", w.alert); w.alert == nil {
+					w.quietUntil = time.Time{}
+				}
+			}
+		}
+		t.mu.Unlock()
+	}
+}
+
+// Warm counts events that were stored before a restart, oldest first, so that an attack in
+// progress is not forgotten. It raises nothing. The open alerts from that time go on growing;
+// what was closed or never stored starts anew.
+func (d *Detector) Warm(evs []*event.Event, open []Alert) {
+	for _, ev := range evs {
+		d.Process(ev)
+	}
+	known := map[string]*Alert{}
+	for _, a := range open {
+		a := a.clone()
+		key := groupKey(append([]string{a.RuleID}, pairs(a.Entity)...)...)
+		if k := known[key]; k == nil || a.LastSeen.After(k.LastSeen) {
+			known[key] = &a
+		}
+	}
+	d.keep(func(_ string, a *Alert) *Alert {
+		return known[groupKey(append([]string{a.RuleID}, pairs(a.Entity)...)...)]
+	})
+}
+
+func pairs(m map[string]string) []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, k, m[k])
+	}
+	return out
 }
 
 func (a *Alert) clone() Alert {
@@ -188,6 +268,7 @@ type window struct {
 	hits       []hit     // sorted by time, never longer than the rule threshold
 	chain      [][]hit   // temporal_ordered: best partial sequence ending at each step
 	quietUntil time.Time
+	alert      *Alert // the last one raised, which grows while the attack goes on
 }
 
 type tracker struct {
@@ -196,7 +277,9 @@ type tracker struct {
 	groups *lru[*window]
 }
 
-func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool) {
+// observe returns an alert if one was raised or has grown. fired says that the condition was met
+// again, which is what other correlations count.
+func (t *tracker) observe(ev *event.Event, matched map[string]bool) (a Alert, changed, fired bool) {
 	c := t.rule
 	var steps []int
 	for i, id := range c.RuleIDs {
@@ -205,25 +288,25 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 		}
 	}
 	if len(steps) == 0 {
-		return Alert{}, false
+		return Alert{}, false, false
 	}
 	entity := make(map[string]string, len(c.GroupBy))
 	parts := make([]string, len(c.GroupBy))
 	for i, f := range c.GroupBy {
 		v, ok := sigma.Field(ev, f)
 		if !ok || v == nil {
-			return Alert{}, false // events without the key do not belong to any group
+			return Alert{}, false, false // events without the key do not belong to any group
 		}
 		entity[f] = sigma.Text(v)
-		parts[i] = site(entity[f])
+		parts[i] = Site(entity[f])
 	}
 	var value string
 	if c.Type == sigma.ValueCount {
 		v, ok := sigma.Field(ev, c.Field)
 		if !ok || v == nil {
-			return Alert{}, false
+			return Alert{}, false, false
 		}
-		value = site(sigma.Text(v))
+		value = Site(sigma.Text(v))
 	}
 
 	t.mu.Lock()
@@ -236,8 +319,13 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 	}
 	w = w.lane(ev.Time, c.Timespan)
 	// After firing, stay quiet for one timespan so an ongoing attack is one alert, not thousands.
+	// Only the number of attempts goes on.
 	if ev.Time.Before(w.quietUntil) {
-		return Alert{}, false
+		if w.alert != nil && c.Type == sigma.EventCount {
+			w.alert.extend(ev)
+			return w.alert.clone(), true, false
+		}
+		return Alert{}, false, false
 	}
 
 	var evidence []hit
@@ -259,9 +347,9 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 		evidence = w.advance(ev, steps, c.Timespan)
 	}
 	if len(evidence) < c.Threshold {
-		return Alert{}, false
+		return Alert{}, false, false
 	}
-	a := Alert{ID: event.NewID(), RuleID: c.ID, Title: c.Title, Level: c.Level, Kind: "correlation", Tags: c.Tags,
+	a = Alert{ID: event.NewID(), RuleID: c.ID, Title: c.Title, Level: c.Level, Kind: "correlation", Tags: c.Tags,
 		Host: ev.Host, Entity: entity, FirstSeen: evidence[0].at, LastSeen: evidence[len(evidence)-1].at, Count: len(evidence)}
 	if c.Type == sigma.Temporal || c.Type == sigma.TemporalOrdered {
 		// The event that completes a sequence names the account and host that matter, for
@@ -279,7 +367,16 @@ func (t *tracker) observe(ev *event.Event, matched map[string]bool) (Alert, bool
 	}
 	w.hits, w.chain = nil, make([][]hit, len(c.RuleIDs))
 	w.quietUntil = ev.Time.Add(c.Timespan)
-	return a, true
+	if last := w.alert; last != nil && c.Type != sigma.TemporalOrdered && a.FirstSeen.Sub(last.LastSeen) <= c.Timespan && a.LastSeen.Sub(last.FirstSeen) < maxFold {
+		// The same attack, still going on. It counts as a new match for other correlations.
+		last.Count += a.Count
+		last.LastSeen = a.LastSeen
+		last.EventIDs = append(last.EventIDs, a.EventIDs[:min(len(a.EventIDs), maxEvidence-min(maxEvidence, len(last.EventIDs)))]...)
+		return last.clone(), true, true
+	}
+	kept := a.clone()
+	w.alert = &kept
+	return a, true, true
 }
 
 // lane picks the window for an event of the given time. Events that are too old for the

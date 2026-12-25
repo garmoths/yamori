@@ -1,5 +1,42 @@
 # Changes
 
+## 0.15.0 (2026-12-25)
+
+Alerts keep their evidence and reach someone, and more kinds of logs are understood. The rules and formats that are new here were tried with sample lines only, not with logs of real systems.
+
+Detection:
+
+- An attack that goes on is one alert with the true number of attempts, for at most a day. It used to become a new alert for every ten (#65, #67)
+- When the attack goes on after its alert was closed, a new alert is raised (#66). A restart no longer forgets what was being counted (#68)
+- Password guessing against Dovecot, Postfix and vsftpd, and a login after it (#4)
+- A login from a network that is new to an account that has been known for a week (#69). Networks are wide on purpose, /16 for IPv4, because home addresses change
+- Alerts of Suricata from `eve.json` (#72)
+- A link in a threat list marks this page only, not the whole site (#71). **Import lists with links again**, the stored ones hold only the host names
+- 7 new rules, 295 in all
+
+Logs:
+
+- Access logs of Caddy, Traefik and nginx in JSON are checked by the web rules (#9). JSON with the field names of Elastic is understood (#64)
+- Messages in the Common Event Format (#63) and structured data of RFC 5424 (#62)
+- Lines without a time zone are read with the zone of the agent that sent them (#60)
+- CloudTrail files with many records can be sent as they are (#73). Logins with an SSH key name the key (#70)
+- Access logs of sites with "error" in their name are no longer skipped (#97)
+
+Alerts and search:
+
+- Events that an alert names are kept as long as the alert, up to a quarter of the storage limit (#38)
+- Messages that cannot be delivered are tried again for a day, and Settings shows whether they arrive (#35). Telegram and ntfy (part of #36), links to the alert (#89), Turkish messages (#90)
+- Search by network, such as `src_ip:10.20.0.0/16` (#31), and by dates (#93)
+- Search results and alerts as CSV or JSON, up to 50,000 rows. Every download is in the audit log (#33)
+- The chart of a search counts the newest events first and shows what it has after a few seconds (#32)
+- The alert list goes on after the first page and can be limited to a period (#95). Dates of other years show the year (#92)
+
+Server:
+
+- A renewed certificate is used within seconds, without a restart (#78). Syslog over TLS works with `-tls-auto` (#79)
+- The limit for sign-in attempts counts an IPv6 /64 network as one address (#77)
+- The audit log names users, tokens, searches and mutes instead of giving a number (#80)
+
 ## 0.14.0 (2026-12-25)
 
 A search for ways to get past Yamori, and for lines that get lost. Everything that was found is in the [issues](https://github.com/garmoths/yamori/issues); this version fixes the serious part.

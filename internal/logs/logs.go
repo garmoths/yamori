@@ -139,9 +139,12 @@ func Files(pattern string) []string {
 		}
 		ext := strings.TrimPrefix(filepath.Ext(p), ".")
 		return slices.Contains([]string{"gz", "bz2", "xz", "zst", "old"}, ext) || ext != "" && strings.Trim(ext, "0123456789") == "" ||
-			strings.HasSuffix(p, "-bytes_log") || strings.Contains(filepath.Base(p), "error")
+			strings.HasSuffix(p, "-bytes_log") || errorLog.MatchString(filepath.Base(p))
 	})
 }
+
+// errorLog matches "error" as a word: a site may be called terrorwatch.example.
+var errorLog = regexp.MustCompile(`(?:^|[._-])errors?(?:[._-]|$)`)
 
 // places lists where common systems and hosting panels keep their logs.
 var places = []Source{
@@ -150,6 +153,9 @@ var places = []Source{
 	{"nginx", "/var/log/apache2/*access*log"},
 	{"nginx", "/var/log/httpd/*access*log"},
 	{"nginx", "/var/log/caddy/*access*log"},
+	{"nginx", "/var/log/traefik/*access*log"},
+	{"json", "/var/log/suricata/eve.json"},
+	{"syslog", "/var/log/vsftpd.log"},
 	{"nginx", "/var/www/vhosts/system/*/logs/*access*log"}, // Plesk
 	{"nginx", "/var/log/apache2/domlogs/*"},                // cPanel
 }
@@ -186,9 +192,12 @@ func configured(root string) (out []Source) {
 func holds(root string, s Source) bool {
 	return slices.ContainsFunc(Files(filepath.Join(root, s.Path)), func(p string) bool {
 		info, err := os.Stat(p)
-		return err == nil && info.Mode().IsRegular() && (info.Size() == 0 || GuessFile(p) == s.Format)
+		return err == nil && info.Mode().IsRegular() && (info.Size() == 0 || fits(GuessFile(p), s.Format))
 	})
 }
+
+// fits accepts web servers that write JSON: the parser for access logs reads both.
+func fits(found, wanted string) bool { return found == wanted || found == "json" && wanted == "nginx" }
 
 // Find lists the logs of this machine. root is "/" except in tests. The journal already holds
 // what the files under /var/log repeat, so those are used only without it.

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -240,6 +241,9 @@ func (p *parser) unary() (string, error) {
 // inList compares each value of a field that holds several, such as the addresses in a DNS answer.
 const inList = "json_type(fields, ?)='array' AND EXISTS (SELECT 1 FROM json_each(fields, ?) WHERE CAST(value AS TEXT)"
 
+// in_net is a function that the store adds to SQLite: is this address part of that network?
+const inNet = "json_type(fields, ?)='array' AND EXISTS (SELECT 1 FROM json_each(fields, ?) WHERE in_net(value, ?))"
+
 func (p *parser) term(t token) (string, error) {
 	if t.field == "" {
 		// Fields are stored as JSON, where a quote, a backslash or "<" is written differently.
@@ -279,6 +283,14 @@ func (p *parser) term(t token) (string, error) {
 	case inJSON && !t.quote && (t.val == "true" || t.val == "false"):
 		p.args = append(p.args, t.val, path, t.val)
 		return "(" + text + " = ? COLLATE NOCASE OR json_type(fields, ?) = ?)", nil
+	}
+	if net, err := netip.ParsePrefix(t.val); err == nil && !t.quote && t.field != "message" {
+		p.args = append(p.args, t.val, net.String())
+		if inJSON {
+			p.args = append(p.args[:len(p.args)-2], t.val, path, net.String(), path, path, net.String())
+			return "(" + text + " = ? OR in_net(" + text + ", ?) OR " + inNet + ")", nil
+		}
+		return "(" + text + " = ? OR in_net(" + text + ", ?))", nil
 	}
 	p.args = append(p.args, t.val)
 	if inJSON {

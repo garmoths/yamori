@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { h, svg, hhmm, stamp, count, clock } from './lib.js';
+import { h, svg, hhmm, stamp, day, count, clock } from './lib.js';
 import { canvas, css, frames } from './dots.js';
 import { calm } from './motion.js';
 
@@ -10,7 +10,7 @@ function responsive(box, draw) {
   return box;
 }
 
-const label = (at, wide) => (wide ? stamp(at).slice(0, 5) : hhmm(at)); // days need a date, hours a time
+const label = (at, wide) => (wide ? day(at) : hhmm(at)); // days need a date, hours a time
 
 // columns draws bars that grow to their value, events up and alerts down. Both return to the
 // last heights, so an update moves only what changed.
@@ -71,7 +71,7 @@ export function activity({ height = 120, open, ...first }) {
     let start = null, stop = 0;
     const at = (e) => Math.min(n - 1, Math.max(0, Math.floor((e.clientX - root.getBoundingClientRect().left - left) / slot)));
     const show = (i) => {
-      tip.replaceChildren(h('strong', {}, wide ? stamp(t0 + i * step).slice(0, 11) : `${hhmm(t0 + i * step)} – ${hhmm(t0 + (i + 1) * step)}`), h('div', { class: 'num' }, `${count(buckets[i])} ${t('events')}`), alerts && h('div', { class: 'num' }, `${alerts[i]} ${t('alerts')}`) || '');
+      tip.replaceChildren(h('strong', {}, wide ? stamp(t0 + i * step).slice(0, -3) : `${hhmm(t0 + i * step)} – ${hhmm(t0 + (i + 1) * step)}`), h('div', { class: 'num' }, `${count(buckets[i])} ${t('events')}`), alerts && h('div', { class: 'num' }, `${alerts[i]} ${t('alerts')}`) || '');
       tip.hidden = false; cols.hover(i);
       const cx = left + (i + .5) * slot, tw = tip.offsetWidth;
       tip.style.transform = `translateX(${cx + 14 + tw > w ? cx - tw - 14 : cx + 14}px)`;
@@ -139,7 +139,7 @@ export function bars(items, { href, name = (k) => k, mono = false }) {
 export function waterfall(rows, from, to, { heading = '', onpick } = {}) {
   const t0 = +new Date(from), len = Math.max(1000, +new Date(to) - t0), wide = len > 2 * 86400e3, fine = len < 600e3;
   const pos = (at) => (+new Date(at) - t0) / len * 100;
-  const text = (at) => (wide ? stamp(at).slice(0, 5) : fine ? clock(at) : hhmm(at));
+  const text = (at) => (wide ? day(at) : fine ? clock(at) : hhmm(at));
   const marks = [], line = h('i', { class: 'playhead', hidden: true });
   const el = h('div', { class: 'waterfall' },
     h('div', { class: 'wf-row wf-axis' }, h('span', { class: 'dim' }, heading), h('div', { class: 'wf-track' }, [0, .25, .5, .75].map((f) => h('span', { class: 'num', style: { left: `${f * 100}%` } }, text(t0 + f * len))))),

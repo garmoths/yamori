@@ -17,7 +17,11 @@ var combined = regexp.MustCompile(`^(\S+) \S+ (.*?) \[([^\]]+)\] "((?:[^"\\]|\\.
 var vhost = regexp.MustCompile(`^([A-Za-z0-9._-]+):\d+ `)
 
 // Nginx parses the common, combined and vhost_combined access log formats using Sigma webserver field names.
-func Nginx(line string, _ time.Time) (*event.Event, error) {
+// Servers can be set to write JSON instead, into a file with the same name.
+func Nginx(line string, now time.Time) (*event.Event, error) {
+	if strings.HasPrefix(line, "{") {
+		return JSON(line, now)
+	}
 	site := vhost.FindStringSubmatch(line)
 	rest := line
 	if site != nil {
@@ -56,15 +60,19 @@ func Nginx(line string, _ time.Time) (*event.Event, error) {
 	}
 	// Malformed request lines are common in attacks, so they are kept rather than rejected.
 	if p := strings.SplitN(m[4], " ", 3); len(p) == 3 {
-		f["cs-method"], f["cs-uri"], f["cs-version"] = p[0], p[1], p[2]
-		stem, query, _ := strings.Cut(p[1], "?")
-		f["cs-uri-stem"], f["cs-uri-query"] = stem, query
-		f["cs-uri-decoded"] = decode(p[1])
+		setRequest(f, p[0], p[1], p[2])
 	} else {
 		f["malformed_request"] = m[4]
 	}
 	return &event.Event{Time: t, Message: line, Fields: f,
 		Source: event.LogSource{Product: "nginx", Service: "access", Category: "webserver"}}, nil
+}
+
+func setRequest(f map[string]any, method, uri, version string) {
+	f["cs-method"], f["cs-uri"], f["cs-version"] = method, uri, version
+	stem, query, _ := strings.Cut(uri, "?")
+	f["cs-uri-stem"], f["cs-uri-query"] = stem, query
+	f["cs-uri-decoded"] = decode(uri)
 }
 
 func isIP(s string) bool { _, err := netip.ParseAddr(s); return err == nil }

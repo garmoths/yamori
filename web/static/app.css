@@ -279,6 +279,8 @@ a.node:hover rect, a.node:focus-visible rect { stroke: var(--accent); stroke-wid
 .facts dd a:not(.link) { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 .facts dd a:hover { text-decoration-color: currentColor; }
 .case-grid .facts dd a { display: block; }
+.export { font-size: 13px; color: var(--ink2); }
+.help summary { cursor: pointer; color: var(--ink2); font-size: 13px; } .help[open] summary { margin-bottom: 6px; } .help p { margin: 0 0 6px; font-size: 13px; }
 .panel > header + .facts, .panel > header + .pad { padding-top: 4px; }
 .todo { padding: 0 20px 16px; counter-reset: n; }
 .todo li { position: relative; padding: 8px 0 8px 33px; counter-increment: n; }

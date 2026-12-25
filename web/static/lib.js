@@ -53,7 +53,9 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
 const pad = (n) => String(n).padStart(2, '0');
 export const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 export const hhmm = (t) => clock(t).slice(0, 5);
-export const stamp = (t) => { const d = new Date(t); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock(t)}`; };
+export const day = (t) => { const d = new Date(t); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+export const stamp = (t) => { const d = new Date(t); return `${d.getFullYear() === new Date().getFullYear() ? '' : `${d.getFullYear()}-`}${day(t)} ${clock(t)}`; };
+export const localInput = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${hhmm(t)}`; };
 export const count = (n) => n.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US');
 export function ago(when) {
   const s = Math.max(0, (Date.now() - new Date(when)) / 1000);

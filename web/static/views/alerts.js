@@ -2,19 +2,19 @@ import { t } from '../i18n.js';
 import { h, fill, api, ago, stamp, clock, span, severity, cap, count, toast, undoable, active, who, quote, searchLink, assetLink, hostOf, techniquesOf, techniqueName, LEVELS } from '../lib.js';
 import { flip } from '../motion.js';
 import { hot, combo, plain } from '../keys.js';
-import { problem, loading, empty, page, button, iconButton, icon, history, statusTabs, STATUS_KEYS, assignPick, assignees, avatar, tabs, pick, field, dialog, statusTag } from '../ui.js';
+import { problem, loading, empty, page, button, iconButton, icon, exportLinks, choosePeriod, history, statusTabs, STATUS_KEYS, assignPick, assignees, avatar, tabs, pick, field, dialog, statusTag } from '../ui.js';
 
 export function alerts({ params, path, go, user, changed }) {
   let id = path[1];
   const may = user.role !== 'viewer';
-  const filters = (p) => ({ status: p.get('status') ?? 'active', level: p.get('level') || '', assignee: p.get('assignee') || '', rule: p.get('rule') || '', q: p.get('q') || '', sort: p.get('sort') || '' }), f = filters(params);
+  const filters = (p) => ({ status: p.get('status') ?? 'active', level: p.get('level') || '', assignee: p.get('assignee') || '', rule: p.get('rule') || '', q: p.get('q') || '', sort: p.get('sort') || '', from: p.get('from') || '', to: p.get('to') || '' }), f = filters(params);
   const query = (over = {}) => { const all = { ...f, ...over }, p = new URLSearchParams(); for (const [k, v] of Object.entries(all)) if (v || k === 'status') p.set(k, v); return p; };
   const open = (alert, over) => go(`#/alerts${alert ? `/${alert}` : ''}?${query(over)}`);
   const list = h('div', { class: 'list', role: 'list' }, loading()), detail = h('div', { class: 'panel detail' }), bulk = h('div', { class: 'bulk board', hidden: true });
   const chosen = new Set(), seen = new Set();
   // One noisy rule must not hide the rest, so its alerts share a row until someone looks for them.
-  const fold = f.status === 'active' && !f.rule && !f.q;
-  let all = [], people = [], first = true, current = null;
+  const fold = f.status === 'active' && !f.rule && !f.q && !f.from;
+  let size = f.rule ? 1000 : 200, all = [], people = [], first = true, current = null;
 
   const update = async (ids, body, said) => {
     const targets = ids.map((x) => all.find((a) => a.id === x) || (current?.id === x ? current : { id: x }));
@@ -41,21 +41,21 @@ export function alerts({ params, path, go, user, changed }) {
       return row;
     })));
     if (may && f.rule && all.length > 1) list.prepend(h('p', { class: 'pad all' }, button(chosen.size === all.length ? t('Clear selection') : `${t('Select all')} (${count(all.length)})`, { class: 'quiet', onclick: () => { if (chosen.size === all.length) chosen.clear(); else for (const a of all) chosen.add(a.id); draw(); } })));
-    if (!all.length) fill(list, empty(t('No alerts match.'), f.status === 'active' ? t('Everything has been handled.') : '', (f.level || f.assignee || f.rule || f.q) && button(t('Clear filters'), { onclick: () => open('', { level: '', assignee: '', rule: '', q: '' }) })));
+    if (!all.length) fill(list, empty(t('No alerts match.'), f.status === 'active' ? t('Everything has been handled.') : '', (f.level || f.assignee || f.rule || f.q || f.from) && button(t('Clear filters'), { onclick: () => open('', { level: '', assignee: '', rule: '', q: '', from: '', to: '' }) })));
     drawBulk();
   };
   const load = async () => {
     try {
       const p = query({ sort: f.sort === 'new' ? '' : 'urgent' });
       if (fold) p.set('fold', '1');
-      if (f.rule) p.set('limit', '1000');
+      p.set('limit', size);
       const r = await api(`/alerts?${p}`);
       all = r.alerts;
       for (const x of chosen) if (!all.some((a) => a.id === x)) chosen.delete(x);
       draw();
       for (const a of all) seen.add(a.id);
       first = false;
-      if (r.truncated) list.append(h('p', { class: 'dim pad' }, t('Not all alerts are shown. Narrow the filters to see others.')));
+      if (r.truncated) list.append(h('p', { class: 'dim pad' }, size < 5000 ? button(t('Load more'), { onclick: () => { size = Math.min(size * 3, 5000); load(); } }) : t('Not all alerts are shown. Narrow the filters to see others.')));
     } catch (e) { fill(list, problem(e)); }
   };
 
@@ -117,7 +117,10 @@ export function alerts({ params, path, go, user, changed }) {
     h('div', { class: 'filters' }, h('form', { onsubmit: (e) => { e.preventDefault(); open(id, { q: find.value.trim() }); } }, find),
       h('div', { class: 'chips', role: 'group', 'aria-label': t('Severity') }, LEVELS.slice(1).reverse().map((l) => h('button', { type: 'button', 'aria-pressed': String(f.level === l), onclick: () => open(id, { level: f.level === l ? '' : l }) }, severity(l)))),
       h('div', { class: 'chips', role: 'group', 'aria-label': t('Assigned to') }, [[user.name, t('Mine')], ['none', t('Not assigned')]].map(([v, label]) => h('button', { type: 'button', 'aria-pressed': String(f.assignee === v), onclick: () => open(id, { assignee: f.assignee === v ? '' : v }) }, label))),
-      h('div', { class: 'chips' }, h('button', { type: 'button', 'aria-pressed': String(f.sort === 'new'), onclick: () => open(id, { sort: f.sort === 'new' ? '' : 'new' }) }, t('Newest first'))),
+      h('div', { class: 'chips' }, h('button', { type: 'button', 'aria-pressed': String(f.sort === 'new'), onclick: () => open(id, { sort: f.sort === 'new' ? '' : 'new' }) }, t('Newest first')),
+        f.from ? h('button', { type: 'button', 'aria-pressed': 'true', title: t('Remove the period'), onclick: () => open(id, { from: '', to: '' }) }, `${stamp(f.from)} – ${stamp(f.to)}`, icon('close'))
+          : h('button', { type: 'button', onclick: () => choosePeriod(Date.now() - 7 * 864e5, Date.now(), (from, to) => open(id, { from, to })) }, t('Period'))),
+      exportLinks('/alerts/export', Object.fromEntries(query())),
       f.rule && h('div', { class: 'chips' }, h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => open(id, { rule: '' }) }, t('One rule only'), icon('close')))),
     split, bulk], onAlert: load, onKey, update: follow };
 }

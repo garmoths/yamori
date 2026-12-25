@@ -1,14 +1,32 @@
 package parse
 
 import (
+	"encoding/json"
 	"net/netip"
+	"strings"
 	"time"
 
 	"yamori/internal/event"
 )
 
-// CloudTrail parses one AWS CloudTrail record. Files that AWS writes to S3 hold many records
-// in one object; split them first with: jq -c '.Records[]'
+// Split returns the records of a line. AWS writes CloudTrail files to S3 as one object with a
+// list of records; everything else is one record already.
+func Split(format, line string) []string {
+	if format != "cloudtrail" || !strings.HasPrefix(line, "{") || !strings.Contains(line[:min(len(line), 40)], `"Records"`) {
+		return []string{line}
+	}
+	var file struct{ Records []json.RawMessage }
+	if json.Unmarshal([]byte(line), &file) != nil || len(file.Records) == 0 {
+		return []string{line}
+	}
+	out := make([]string, len(file.Records))
+	for i, r := range file.Records {
+		out[i] = string(r)
+	}
+	return out
+}
+
+// CloudTrail parses one AWS CloudTrail record.
 func CloudTrail(line string, now time.Time) (*event.Event, error) {
 	ev, err := JSON(line, now)
 	if err != nil {

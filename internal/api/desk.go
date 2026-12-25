@@ -23,18 +23,32 @@ const (
 	riskWindow     = 30 * 24 * time.Hour
 )
 
-func (s *Server) alerts(w http.ResponseWriter, r *http.Request, _ store.User) error {
+func alertQuery(r *http.Request) (store.AlertQuery, error) {
 	q := r.URL.Query()
 	aq := store.AlertQuery{Status: q.Get("status"), Level: q.Get("level"), Rule: q.Get("rule"),
-		Assignee: q.Get("assignee"), Text: q.Get("q"), Limit: limit(r, 200, 1000), Urgent: q.Get("sort") == "urgent", Fold: q.Get("fold") == "1"}
+		Assignee: q.Get("assignee"), Text: q.Get("q"), Limit: limit(r, 200, 5000), Urgent: q.Get("sort") == "urgent", Fold: q.Get("fold") == "1"}
 	if len(aq.Text) > 200 {
-		return fail(http.StatusBadRequest, "search text is too long")
+		return aq, fail(http.StatusBadRequest, "search text is too long")
 	}
 	if st := aq.Status; st != "" && st != "active" && !slices.Contains(store.AlertStatuses, st) {
-		return fail(http.StatusBadRequest, "status must be active, "+strings.Join(store.AlertStatuses, ", "))
+		return aq, fail(http.StatusBadRequest, "status must be active, "+strings.Join(store.AlertStatuses, ", "))
 	}
 	if aq.Level != "" && !slices.Contains(sigma.Levels, aq.Level) {
-		return fail(http.StatusBadRequest, "level must be one of "+strings.Join(sigma.Levels, ", "))
+		return aq, fail(http.StatusBadRequest, "level must be one of "+strings.Join(sigma.Levels, ", "))
+	}
+	if q.Get("from") != "" || q.Get("to") != "" {
+		var err error
+		if aq.From, aq.To, err = window(r); err != nil {
+			return aq, err
+		}
+	}
+	return aq, nil
+}
+
+func (s *Server) alerts(w http.ResponseWriter, r *http.Request, _ store.User) error {
+	aq, err := alertQuery(r)
+	if err != nil {
+		return err
 	}
 	as, err := s.store.Alerts(r.Context(), aq)
 	if err != nil {
@@ -101,6 +115,9 @@ func (s *Server) updateAlerts(w http.ResponseWriter, r *http.Request, u store.Us
 	}
 	if err := s.store.UpdateAlerts(r.Context(), in.IDs, store.Change{Status: in.Status, Assignee: in.Assignee, Comment: in.Comment}, u.Name); err != nil {
 		return err
+	}
+	if in.Status != nil && (*in.Status == "resolved" || *in.Status == "false_positive") {
+		s.pipe.Detector().Forget(in.IDs)
 	}
 	target := in.IDs[0]
 	if n := len(in.IDs); n > 1 {
@@ -269,7 +286,7 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request, _ store.User) e
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), requestTime)
 	defer cancel()
-	sum, err := s.store.Summarize(ctx, f, from, to, 60)
+	sum, err := s.store.Summarize(ctx, f, from, to, 60, requestTime/2)
 	if err != nil {
 		return errors.Join(err, ctx.Err())
 	}
@@ -308,10 +325,14 @@ func (s *Server) deleteSearch(w http.ResponseWriter, r *http.Request, u store.Us
 	if err != nil {
 		return err
 	}
+	name, err := s.store.NameOf(r.Context(), "search", id)
+	if err != nil {
+		return err
+	}
 	if err := s.store.DeleteSearch(r.Context(), id); err != nil {
 		return err
 	}
-	if err := s.store.Audit(r.Context(), u.Name, "search.delete", strconv.FormatInt(id, 10), "", s.clientIP(r)); err != nil {
+	if err := s.store.Audit(r.Context(), u.Name, "search.delete", name, "", s.clientIP(r)); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, struct{}{})

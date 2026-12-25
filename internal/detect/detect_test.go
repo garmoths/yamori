@@ -55,6 +55,13 @@ id: brute
 correlation: {type: event_count, rules: [fail], group-by: [src_ip], timespan: 1m, condition: {gte: 3}}
 `
 
+// loud raises an alert of its own, unlike a rule that feeds a correlation.
+const loud = `---
+title: Any failure
+id: loud
+detection: {s: {outcome: failure}, condition: s}
+`
+
 func TestEventCount(t *testing.T) {
 	f := func(sec int, ip string) *event.Event { return login(sec, "failure", ip, "u") }
 	for _, c := range []struct {
@@ -82,14 +89,104 @@ func TestEventCount(t *testing.T) {
 	}
 }
 
-func TestOngoingAttackIsOneAlertPerTimespan(t *testing.T) {
-	d := detector(t, brute)
-	n := 0
-	for i := range 120 { // two minutes, one failure per second
-		n += len(fired(d, "brute", login(i, "failure", "a", "u")))
+// all returns the last state of every alert of a rule.
+func all(as []Alert) map[string]Alert {
+	out := map[string]Alert{}
+	for _, a := range as {
+		out[a.ID] = a
 	}
-	if n != 2 {
-		t.Errorf("fired %d times, want 2", n)
+	return out
+}
+
+func failures(from, to, step int) (out []*event.Event) {
+	for i := from; i < to; i += step {
+		out = append(out, login(i, "failure", "a", "u"))
+	}
+	return out
+}
+
+func TestOngoingAttackIsOneAlertWithTheRealCount(t *testing.T) {
+	d := detector(t, brute)
+	got := all(fired(d, "brute", failures(0, 600, 1)...))
+	if len(got) != 1 {
+		t.Fatalf("%d alerts, want 1", len(got))
+	}
+	for _, a := range got {
+		if a.Count != 600 || !a.LastSeen.Equal(t0.Add(599*time.Second)) || len(a.EventIDs) != maxEvidence {
+			t.Errorf("count %d until %v with %d events", a.Count, a.LastSeen, len(a.EventIDs))
+		}
+	}
+	if got := all(fired(d, "brute", failures(3000, 3010, 1)...)); len(got) != 1 {
+		t.Errorf("a second attack after a break: %d alerts, want a new one", len(got))
+	}
+}
+
+// Closed alerts must not swallow what happens next, whether a rule or a correlation raised them.
+func TestClosedAlertStartsAnew(t *testing.T) {
+	d := detector(t, brute+loud)
+	first := map[string]Alert{}
+	for _, e := range failures(0, 10, 1) {
+		for _, a := range d.Process(e) {
+			first[a.ID] = a
+		}
+	}
+	if len(first) != 2 {
+		t.Fatalf("%d alerts, want 2", len(first))
+	}
+	for id := range first {
+		d.Forget([]string{id})
+	}
+	next := map[string]Alert{}
+	for _, e := range failures(10, 20, 1) {
+		for _, a := range d.Process(e) {
+			next[a.ID] = a
+		}
+	}
+	if len(next) != 2 {
+		t.Errorf("%d new alerts, want 2", len(next))
+	}
+	for id := range next {
+		if _, old := first[id]; old {
+			t.Errorf("%s grew after it was closed", next[id].Title)
+		}
+	}
+}
+
+func TestOneAlertCoversAtMostADay(t *testing.T) {
+	got := all(fired(detector(t, brute+loud), "loud", failures(0, 48*3600, 540)...))
+	if len(got) != 2 {
+		t.Errorf("two days of repeats: %d alerts, want 2", len(got))
+	}
+}
+
+func TestRestartInTheMiddleOfAnAttack(t *testing.T) {
+	evs := failures(0, 2, 1)
+	d := detector(t, brute)
+	d.Warm(evs, nil)
+	if got := all(fired(d, "brute", failures(2, 3, 1)...)); len(got) != 1 {
+		t.Errorf("attempts before the restart were forgotten: %d alerts", len(got))
+	}
+	// An alert that is still open goes on growing under its own ID.
+	d = detector(t, brute)
+	stored := all(fired(d, "brute", failures(0, 5, 1)...))
+	var open []Alert
+	for _, a := range stored {
+		open = append(open, a)
+	}
+	d = detector(t, brute)
+	d.Warm(failures(0, 5, 1), open)
+	for id, a := range all(fired(d, "brute", failures(5, 9, 1)...)) {
+		if _, ok := stored[id]; !ok || a.Count != 9 {
+			t.Errorf("alert %s with %d events after the restart, want the old one with 9", id, a.Count)
+		}
+	}
+	// A closed one does not.
+	d = detector(t, brute)
+	d.Warm(failures(0, 5, 1), nil)
+	for id := range all(fired(d, "brute", failures(5, 9, 1)...)) {
+		if _, ok := stored[id]; ok {
+			t.Error("a closed alert grew after the restart")
+		}
 	}
 }
 

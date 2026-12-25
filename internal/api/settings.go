@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +17,7 @@ import (
 	"yamori/internal/event"
 	"yamori/internal/notify"
 	"yamori/internal/store"
+	"yamori/web"
 )
 
 const (
@@ -43,7 +46,44 @@ func (s *Server) loadSettings(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.useWebhook(address, level)
+	return s.useWebhook(ctx, address, level)
+}
+
+// outbox keeps undelivered alerts in the settings.
+type outbox struct {
+	st   *store.Store
+	name string
+}
+
+func (o outbox) Load() (as []detect.Alert) {
+	v, err := o.st.Setting(context.Background(), o.name)
+	if err == nil && v != "" {
+		err = json.Unmarshal([]byte(v), &as)
+	}
+	if err != nil {
+		slog.Error("undelivered notifications not read", "err", err)
+	}
+	return as
+}
+
+func (o outbox) Save(as []detect.Alert) {
+	for i := range as {
+		as[i].EventIDs = nil // the message does not need them
+	}
+	b, _ := json.Marshal(as)
+	if err := o.st.SetSetting(context.Background(), o.name, string(b)); err != nil {
+		slog.Error("undelivered notifications not stored", "err", err)
+	}
+}
+
+// Outbox is for the notifier that was set up on the command line.
+func (s *Server) Outbox() notify.Outbox { return outbox{s.store, "outbox_file"} }
+
+// messages are the words that only notifications use.
+var messages = map[string]string{
+	"%s: %d new alert": "%s: %d yeni alarm", "%s: %d new alerts": "%s: %d yeni alarm", "and %d more": "ve %d tane daha",
+	"Sent late, because this service could not be reached before.": "Geç gönderildi, çünkü bu hizmete daha önce ulaşılamadı.",
+	"test message. New alerts will appear here.":                   "deneme mesajı. Yeni alarmlar burada görünecek.",
 }
 
 // webhook is a running notifier that can be replaced.
@@ -52,12 +92,21 @@ type webhook struct {
 	stop context.CancelFunc
 }
 
-func (s *Server) useWebhook(address, level string) error {
+func (s *Server) useWebhook(ctx context.Context, address, level string) error {
 	var next *webhook
 	if address != "" {
 		w, err := notify.New(address, level)
 		if err != nil {
 			return err
+		}
+		link, err1 := s.store.Setting(ctx, "public_url")
+		lang, err2 := s.store.Setting(ctx, "webhook_lang")
+		if err := errors.Join(err1, err2); err != nil {
+			return err
+		}
+		if w.Link, w.Outbox = link, (outbox{s.store, "outbox"}); lang == "tr" {
+			w.Words = maps.Clone(web.Turkish())
+			maps.Copy(w.Words, messages)
 		}
 		ctx, stop := context.WithCancel(context.Background())
 		next = &webhook{w, stop}
@@ -84,6 +133,10 @@ type settingsView struct {
 	WebhookLevel string `json:"webhook_level"`
 	WebhookFixed bool   `json:"webhook_fixed"` // another one was given on the command line
 	Frames       string `json:"frames"`        // sites that may show the widget, separated by spaces
+	PublicURL    string `json:"public_url"`    // where browsers reach this server, for links in messages
+	WebhookLang  string `json:"webhook_lang"`
+
+	Delivery *notify.Status `json:"delivery,omitempty"`
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request, _ store.User) error {
@@ -99,6 +152,17 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, _ store.User) 
 	if v.WebhookLevel == "" {
 		v.WebhookLevel = "high"
 	}
+	if v.PublicURL, err = s.store.Setting(r.Context(), "public_url"); err != nil {
+		return err
+	}
+	if v.WebhookLang, err = s.store.Setting(r.Context(), "webhook_lang"); err != nil {
+		return err
+	}
+	if h := s.hook.Load(); h != nil {
+		st := h.Status()
+		v.Delivery = &st
+	}
+	address = strings.TrimPrefix(address, "ntfy+")
 	if u, err := url.Parse(address); err == nil {
 		v.Webhook = u.Host
 	}
@@ -111,6 +175,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, u store.Us
 		Webhook      *string `json:"webhook"`
 		WebhookLevel *string `json:"webhook_level"`
 		Frames       *string `json:"frames"`
+		PublicURL    *string `json:"public_url"`
+		WebhookLang  *string `json:"webhook_lang"`
 	}
 	if err := body(w, r, &in); err != nil {
 		return err
@@ -139,7 +205,27 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, u store.Us
 		}
 		s.frames.Store(&sites)
 	}
-	if in.Webhook != nil || in.WebhookLevel != nil {
+	if in.PublicURL != nil {
+		site, err := origins(*in.PublicURL)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(site, " ") {
+			return fail(http.StatusBadRequest, "only one address is allowed")
+		}
+		if err := errors.Join(s.store.SetSetting(ctx, "public_url", site), s.store.Audit(ctx, u.Name, "settings.change", "public address", site, ip)); err != nil {
+			return err
+		}
+	}
+	if in.WebhookLang != nil {
+		if *in.WebhookLang != "tr" && *in.WebhookLang != "en" {
+			return fail(http.StatusBadRequest, "the language must be tr or en")
+		}
+		if err := s.store.SetSetting(ctx, "webhook_lang", *in.WebhookLang); err != nil {
+			return err
+		}
+	}
+	if in.Webhook != nil || in.WebhookLevel != nil || in.PublicURL != nil || in.WebhookLang != nil {
 		address, err := s.store.SecretSetting(ctx, "webhook")
 		if err != nil {
 			return err
@@ -161,11 +247,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, u store.Us
 			return fail(http.StatusBadRequest, err.Error())
 		}
 		host := "removed"
-		if p, err := url.Parse(address); err == nil && address != "" {
+		if p, err := url.Parse(strings.TrimPrefix(address, "ntfy+")); err == nil && address != "" {
 			host = p.Host + ", " + level
 		}
 		if err := errors.Join(s.store.SetSecretSetting(ctx, "webhook", address), s.store.SetSetting(ctx, "webhook_level", level),
-			s.store.Audit(ctx, u.Name, "settings.change", "notifications", host, ip), s.useWebhook(address, level)); err != nil {
+			s.store.Audit(ctx, u.Name, "settings.change", "notifications", host, ip), s.useWebhook(ctx, address, level)); err != nil {
 			return err
 		}
 	}

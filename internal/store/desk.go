@@ -131,51 +131,68 @@ type Summary struct {
 	Buckets []int   `json:"buckets"`
 	Facets  []Facet `json:"facets"`
 	Sampled int     `json:"sampled"` // facets are counted on this many of the newest matches
+
+	Since *time.Time `json:"since,omitempty"` // set if older events were not counted
 }
 
 const facetSample = 10_000
 
 // Summarize counts matches over time and finds common values. Counting covers every match,
-// the values only the newest ones, which keeps the cost bounded.
-func (s *Store) Summarize(ctx context.Context, f query.Filter, from, to time.Time, n int) (*Summary, error) {
+// the values only the newest ones. When the budget is used up, Since tells how far it got.
+func (s *Store) Summarize(ctx context.Context, f query.Filter, from, to time.Time, n int, budget time.Duration) (*Summary, error) {
 	out := &Summary{Buckets: make([]int, n), Facets: []Facet{}}
-	where, args := timeRange(from, to)
-	where += " AND " + f.SQL
-	args = append(args, f.Args...)
+	timed, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	lo := from.UnixMicro()
 	width := max(1, (to.UnixMicro()-lo+int64(n)-1)/int64(n))
-	cs, err := s.counts(ctx, `SELECT (ts-`+strconv.FormatInt(lo, 10)+`)/`+strconv.FormatInt(width, 10)+`, COUNT(*) FROM events WHERE `+where+` GROUP BY 1`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range cs {
-		if i, _ := strconv.Atoi(c.Key); i >= 0 && i < n {
-			out.Buckets[i] = c.Count
-			out.Total += c.Count
-		}
-	}
 	fields := []string{"host", "product", "service", "user", "src_ip", "outcome"}
-	rows, err := s.r.QueryContext(ctx, `SELECT IFNULL(host,''),IFNULL(product,''),IFNULL(service,''),IFNULL(user,''),IFNULL(src_ip,''),IFNULL(json_extract(fields,'$.outcome'),'')
-		FROM events WHERE `+where+` ORDER BY ts DESC, seq DESC LIMIT `+strconv.Itoa(facetSample), args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	seen := make([]map[string]int, len(fields))
 	vals, ptrs := make([]string, len(fields)), make([]any, len(fields))
 	for i := range fields {
 		seen[i], ptrs[i] = map[string]int{}, &vals[i]
 	}
-	for rows.Next() {
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
+	sample := func(where string, args []any) error {
+		rows, err := s.r.QueryContext(timed, `SELECT IFNULL(host,''),IFNULL(product,''),IFNULL(service,''),IFNULL(user,''),IFNULL(src_ip,''),IFNULL(json_extract(fields,'$.outcome'),'')
+			FROM events WHERE `+where+` ORDER BY ts DESC, seq DESC LIMIT `+strconv.Itoa(facetSample-out.Sampled), args...)
+		if err != nil {
+			return err
 		}
-		out.Sampled++
-		for i, v := range vals {
-			if v != "" {
-				seen[i][v]++
+		defer rows.Close()
+		for rows.Next() {
+			if err := rows.Scan(ptrs...); err != nil {
+				return err
+			}
+			out.Sampled++
+			for i, v := range vals {
+				if v != "" {
+					seen[i][v]++
+				}
 			}
 		}
+		return rows.Err()
+	}
+	// The newest slice comes first, so that the recent part is there when the time runs out.
+	for i := n - 1; i >= 0; i-- {
+		start, end := lo+int64(i)*width, min(lo+int64(i+1)*width, to.UnixMicro())
+		if start >= end {
+			continue
+		}
+		where, args := timeRange(time.UnixMicro(start), time.UnixMicro(end))
+		where += " AND " + f.SQL
+		args = append(args, f.Args...)
+		err := s.r.QueryRowContext(timed, `SELECT COUNT(*) FROM events WHERE `+where, args...).Scan(&out.Buckets[i])
+		if err == nil && out.Buckets[i] > 0 && out.Sampled < facetSample {
+			err = sample(where, args)
+		}
+		if err != nil && timed.Err() != nil && ctx.Err() == nil {
+			since := time.UnixMicro(end).UTC()
+			out.Since, out.Buckets[i] = &since, 0
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		out.Total += out.Buckets[i]
 	}
 	for i, name := range fields {
 		var top []Count
@@ -195,7 +212,7 @@ func (s *Store) Summarize(ctx context.Context, f query.Filter, from, to time.Tim
 			out.Facets = append(out.Facets, Facet{name, top[:min(6, len(top))]})
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SavedSearch is a named query shared by everyone who can sign in.

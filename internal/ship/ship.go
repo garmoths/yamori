@@ -255,6 +255,7 @@ func (s *Shipper) post(ctx context.Context, body []byte, at int64) (time.Duratio
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Token)
 	req.Header.Set("Content-Encoding", "gzip")
+	req.Header.Set("Yamori-Zone", time.Now().Format("-07:00")) // for lines that give the local time only
 	req.Header.Set("Yamori-Stream", s.stream)
 	req.Header.Set("Yamori-Offset", strconv.FormatInt(at, 10))
 	res, err := s.Client.Do(req)
