@@ -4,6 +4,7 @@ import { NAME } from './brand.js';
 import { icon, field, dialog, loading } from './ui.js';
 import { word, poster, favicon } from './dots.js';
 import { pulse } from './charts.js';
+import { FIND, combo, pageKey, letters, local, jump, keymap, plain } from './keys.js';
 import { calm, counter, glide, swap, SOFT } from './motion.js';
 import { overview } from './views/overview.js';
 import { incidents } from './views/incidents.js';
@@ -122,15 +123,15 @@ function start() {
   const main = h('main', { id: 'main', tabindex: -1 }), sub = h('nav', { class: 'sub', 'aria-label': t('Pages') });
   const tops = sections.map(([title, pages]) => h('a', { href: `#/${pages[0][0]}`, 'data-section': title }, icon(SECTION_ICONS[title]), h('span', {}, t(title))));
   const me = accountMenu();
-  const foot = h('footer', { class: 'foot board' });
+  const foot = h('footer', { class: 'foot' });
   const nav = glide(h('nav', { class: 'sections', 'aria-label': t('Menu') }, tops), 'sections');
   const mega = megaMenu(nav, tops, sections);
-  const dock = h('nav', { class: 'dock board', 'aria-label': t('Menu') }, glide(h('div', {}, tops.map((a) => a.cloneNode(true))), 'dock'));
+  const dock = h('nav', { class: 'dock', 'aria-label': t('Menu') }, glide(h('div', {}, tops.map((a) => a.cloneNode(true))), 'dock'));
   shell = { main, sub, sections, nav, dock: dock.firstChild, badges, conn, events: counter(), flow: pulse(), version: h('span', { class: 'dim num' }) };
   fill(foot, h('div', { class: 'foot-in' }, h('div', { class: 'flow' }, shell.flow, h('p', { class: 'dim' }, shell.events, ' ', t('events in the last hour'))),
-    h('div', { class: 'foot-links' }, h('button', { class: 'link', type: 'button', onclick: help }, t('Shortcuts')), h('button', { class: 'link', type: 'button', onclick: flip }, t('Switch theme')), languageButton()), h('div', { class: 'foot-brand' }, word(), shell.version)));
+    h('div', { class: 'foot-links' }, h('button', { class: 'link', type: 'button', onclick: help }, t('Shortcuts'), ' ', combo('?')), h('button', { class: 'link', type: 'button', onclick: flip }, t('Switch theme')), languageButton()), h('div', { class: 'foot-brand' }, word(), shell.version)));
   root.replaceChildren(h('a', { class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); main.focus(); } }, t('Skip to content')),
-    h('header', { class: 'top board' }, h('div', { class: 'top-in' }, brand(), mega, h('button', { class: 'find', type: 'button', 'aria-label': t('Go to'), onclick: menu }, icon('search'), h('span', {}, t('Go to')), h('kbd', {}, '⌘K')), conn, me), sub),
+    h('header', { class: 'top' }, h('div', { class: 'top-in' }, brand(), mega, h('button', { class: 'find', type: 'button', 'aria-label': t('Go to'), onclick: menu }, icon('search'), h('span', {}, t('Go to')), combo(...FIND)), conn, me), sub),
     main, foot, dock);
   connect(); refreshBadges(); render();
 }
@@ -153,7 +154,7 @@ function megaMenu(nav, tops, sections) {
   const show = (i) => {
     clearTimeout(timer);
     if (i === at) return;
-    const inner = h('div', { class: 'mega-in' }, sections[i][1].map(([p, label, about]) => h('a', { href: `#/${p}`, tabindex: -1, onclick: close }, icon(p), h('span', {}, h('strong', {}, t(label)), h('small', {}, t(about))))));
+    const inner = h('div', { class: 'mega-in' }, sections[i][1].map(([p, label, about]) => h('a', { href: `#/${p}`, tabindex: -1, onclick: close }, icon(p), h('span', {}, h('strong', {}, t(label)), h('small', {}, t(about))), pageKey(p) && combo('g', pageKey(p)))));
     const from = at;
     at = i;
     fill(panel, inner);
@@ -279,16 +280,16 @@ function menu() {
   const run = (i) => { box.close(); i?.run(); };
   const draw = () => {
     const q = input.value.trim(), low = q.toLocaleLowerCase(lang);
-    const fixed = shell.sections.flatMap(([title, pages]) => pages.map(([p, label]) => ({ name: p, label: t(label), hint: t(title), run: () => go(`#/${p}`) })));
+    const fixed = shell.sections.flatMap(([title, pages]) => pages.map(([p, label]) => ({ name: p, label: t(label), hint: t(title), keys: ['g', pageKey(p)], run: () => go(`#/${p}`) })));
     if (user.role === 'admin') fixed.push({ name: 'plus', label: t('New rule'), run: () => go('#/rules/new') }, { name: 'plus', label: t('Add a log source'), run: () => go('#/sources?add=1') });
-    fixed.push({ name: 'theme', label: t('Switch theme'), run: flip }, { name: 'keyboard', label: t('Keyboard shortcuts'), run: help });
+    fixed.push({ name: 'theme', label: t('Switch theme'), keys: ['t'], run: flip }, { name: 'keyboard', label: t('Keyboard shortcuts'), keys: ['?'], run: help }, { name: 'account', label: t('Your account'), run: () => go('#/account') });
     items = fixed.filter((i) => i.label.toLocaleLowerCase(lang).includes(low));
     if (q) {
       items.push(...machines.filter((m) => m.name.toLowerCase().includes(low)).slice(0, 5).map((m) => ({ name: 'host', label: m.name, run: () => go(`#/assets/host?${new URLSearchParams({ name: m.name })}`) })));
       items.push({ name: 'search', label: `${t('Search events for')} ${q}`, run: () => go(`#/search?${new URLSearchParams({ q })}`) });
     }
     at = Math.min(at, items.length - 1);
-    fill(list, items.map((i, n) => h('li', { role: 'option', 'aria-selected': String(n === at), onclick: () => run(i), onpointermove: () => { if (at !== n) { at = n; pick(); } } }, icon(i.name), i.label, i.hint && h('small', {}, i.hint))));
+    fill(list, items.map((i, n) => h('li', { role: 'option', 'aria-selected': String(n === at), onclick: () => run(i), onpointermove: () => { if (at !== n) { at = n; pick(); } } }, icon(i.name), i.label, i.hint && h('small', {}, i.hint), i.keys && combo(...i.keys))));
     pick();
   };
   // The highlight is one element that moves, so the eye can follow it.
@@ -304,15 +305,23 @@ function menu() {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; pick(); }
     if (e.key === 'Enter') { e.preventDefault(); run(items[at]); }
   });
-  box.append(input, h('div', { class: 'command-list' }, light, list));
+  box.append(input, h('div', { class: 'command-list' }, light, list), h('footer', {}, h('span', {}, combo('↑', '↓'), t('Choose')), h('span', {}, combo('↵'), t('Open it')), h('span', {}, combo('Esc'), t('Close'))));
   document.body.append(box);
   box.showModal(); draw();
   api('/assets?kind=host').then((r) => { machines = r.assets; draw(); }, () => {});
 }
 
 function help() {
-  const keys = [['⌘K', 'Go to'], ['j  k', 'Next or previous alert'], ['x', 'Select alert'], ['a', 'Assign to me'], ['i', 'Investigating'], ['r', 'Resolved'], ['f', 'False positive'], ['/', 'Search'], ['?', 'Keyboard shortcuts']];
-  dialog(t('Keyboard shortcuts'), h('dl', { class: 'keys' }, keys.map(([k, label]) => [h('dt', {}, k.split('  ').map((x) => h('kbd', {}, x))), h('dd', {}, t(label))])));
+  dialog(t('Keyboard shortcuts'), keymap(), { wide: true });
+}
+
+function shortcut(e) {
+  const key = plain(e.key);
+  if (key === '?') help();
+  else if (key === '/') { e.preventDefault(); const f = shell.main.querySelector('input[type=search]'); f ? f.select() : go('#/search'); }
+  else if (key === 'g') jump(shell.sections.flatMap(([, pages]) => pages), go);
+  else if (view?.onKey?.(e) || local(e, shell.main)) return;
+  else if (key === 't') flip();
 }
 
 addEventListener('hashchange', navigate);
@@ -321,11 +330,17 @@ addEventListener('signed-out', () => { if (user) login(); });
 addEventListener('keydown', (e) => {
   if (!shell) return;
   if (e.key === 'Escape') root.querySelector('.nav-box')?.close();
-  if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); menu(); return; }
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select, dialog')) return;
-  if (e.key === '?') help();
-  else if (e.key === '/') { e.preventDefault(); const f = shell.main.querySelector('input[type=search]'); f ? f.focus() : go('#/search'); }
-  else view?.onKey?.(e);
+  if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+    const key = plain(e.key);
+    if (key === 'k') { e.preventDefault(); menu(); }
+    const save = key === 's' && shell.main.querySelector('[data-save]');
+    if (save) { e.preventDefault(); save.click(); }
+    if (key === 'Enter') { const send = shell.main.querySelector('[data-send]'); e.target.form ? e.target.form.requestSubmit() : send?.click(); }
+    return;
+  }
+  if (e.altKey || document.querySelector('dialog[open], :popover-open')) return;
+  if (e.target.closest?.('select, textarea, input:not([type=checkbox], [type=radio])')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape' || letters()) shortcut(e);
 });
 
 api('/me').then((u) => { user = u; start(); }, () => api('/setup').then((s) => (s.needed ? setup() : login()), login));

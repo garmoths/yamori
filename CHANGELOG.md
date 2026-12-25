@@ -1,5 +1,17 @@
 # Changes
 
+## 0.11.0 (2026-12-25)
+
+Easier to read, colours with a meaning, and a key for everything that is done often.
+
+- Text is larger and stronger: 15 px instead of 14, nothing to read below 13, and a contrast of at least 4.5 on every page in both themes
+- Colours have one job each. Red, orange and yellow mean danger, blue means "you can act here" or "this is chosen", green means fine. The warm colours were spaced so that colour-blind readers tell them apart
+- Severity is shown by rising bars, and by a coloured label at the top of an alert or incident. Charts have solid columns with a legend
+- Keyboard shortcuts, shown on the buttons they press: `g` and a letter opens a page, `j` and `k` move through every list, `1` to `5` choose a period, `n` adds something new. `?` lists all of them and can switch them off
+- The status of an alert is one click or one key, and `z` takes the last change back
+- Fixed: in the rule editor the cursor could stand beside the letter it belonged to, and there was a scroll bar without need
+- Fixed: on phones the bar for selected alerts was wider than the screen
+
 ## 0.10.0 (2026-12-25)
 
 A new interface, and a name that can be changed in one place.

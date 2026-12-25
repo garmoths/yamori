@@ -1,6 +1,7 @@
 import { t } from '../i18n.js';
-import { h, fill, api, ago, stamp, clock, span, severity, cap, count, toast, worst, active, hostOf, who, assetLink, since, LEVELS } from '../lib.js';
-import { ranges, problem, loading, empty, page, panel, button, iconButton, icon, history, statusPick, assignPick, assignees, avatar } from '../ui.js';
+import { h, fill, api, ago, stamp, clock, span, severity, cap, count, toast, undoable, worst, active, hostOf, who, assetLink, since, LEVELS } from '../lib.js';
+import { ranges, problem, loading, empty, page, panel, button, iconButton, icon, history, statusTabs, assignPick, assignees, avatar } from '../ui.js';
+import { hot } from '../keys.js';
 import { waterfall, graph } from '../charts.js';
 import { report, advice } from '../report.js';
 
@@ -107,18 +108,15 @@ function involved(as) {
 }
 
 function one({ path, user, changed }) {
-  const box = h('div', {}, loading()), comment = h('textarea', { class: 'field', rows: 3, maxlength: 4000, placeholder: t('What did you find?'), 'aria-label': t('Comment') });
+  const box = h('div', {}, loading()), comment = h('textarea', { class: 'field', rows: 3, maxlength: 4000, ...hot('c'), placeholder: t('What did you find?'), 'aria-label': t('Comment') });
   let step = null, playing = null;
   const stop = () => { clearInterval(playing); playing = null; };
   const load = async () => {
     try {
       const [{ incident: i, history: notes, stages }, people] = await Promise.all([api(`/incidents/${encodeURIComponent(path[1])}`), assignees(api)]);
-      const n = i.alerts.length, may = user.role !== 'viewer', ids = i.alerts.map((a) => a.id);
+      const n = i.alerts.length, may = user.role !== 'viewer';
       if (step === null || step > n) step = n;
-      const update = async (body, said) => {
-        try { for (let from = 0; from < n; from += 1000) await api('/alerts', { method: 'PATCH', body: { ids: ids.slice(from, from + 1000), ...body } }); toast(said, headline(i)); changed(); } catch (e) { toast(t('Not saved'), e.message); }
-        load();
-      };
+      const update = (body, said) => undoable(i.alerts, body, said, headline(i), () => { changed(); return load(); });
       const status = common(i.alerts.map((a) => a.status)), assignee = common(i.alerts.map((a) => a.assignee));
 
       // One row per rule keeps a long attack readable; the marks still show every alert.
@@ -136,7 +134,7 @@ function one({ path, user, changed }) {
         if (step >= n) step = 0;
         playing = setInterval(() => { step++; if (step >= n) stop(); show(); }, Math.max(120, Math.min(900, 9000 / n)));
         show();
-      });
+      }, hot('p'));
       const slider = h('input', { type: 'range', min: 0, max: n, value: step, 'aria-label': t('Step'), oninput: (e) => { stop(); step = Number(e.target.value); show(); } });
       const show = () => {
         slider.value = step; slider.style.setProperty('--done', `${step / n * 100}%`);
@@ -151,7 +149,7 @@ function one({ path, user, changed }) {
       const fact = (kind, title, list) => list.length > 0 && [h('dt', {}, title), h('dd', {}, list.slice(0, 8).map((x) => h('a', { class: 'mono', href: assetLink(kind, x) }, x)), list.length > 8 && h('span', { class: 'dim' }, `+${list.length - 8} ${t('more')}`))];
       fill(box,
         h('header', { class: 'head case' }, h('div', {}, h('a', { class: 'link crumb', href: '#/incidents' }, icon('back'), t('Incidents')), h('div', { class: 'title' }, severity(i.level), h('h1', {}, headline(i))), h('p', { class: 'dim mono' }, subtitle(i))),
-          h('div', { class: 'group' }, may && [assignPick(people, assignee, user.name, (v) => update({ assignee: v }, t('Assigned'))), statusPick(status, (v) => update({ status: v }, t('Status changed')))], button(t('Report'), { onclick: () => download(i) }, 'download'))),
+          h('div', { class: 'group' }, may && [statusTabs(status, (v) => update({ status: v }, t('Status changed'))), assignPick(people, assignee, user.name, (v) => update({ assignee: v }, t('Assigned')))], button(t('Report'), { hotkey: 'd', onclick: () => download(i) }, 'download'))),
         h('ol', { class: 'chain', 'aria-label': t('Stages of the attack') }, stages.map((s, k) => h('li', { class: i.stages.includes(s) ? 'on' : null, style: { '--n': k } }, h('span', {}, stageName(s))))),
         h('div', { class: 'case-grid' },
           h('div', {}, panel(t('How it happened'), h('span', { class: 'dim num' }, `${stamp(i.first_seen)}, ${t('lasted')} ${span(new Date(i.last_seen) - new Date(i.first_seen))}`),

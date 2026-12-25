@@ -1,6 +1,7 @@
 import { t } from './i18n.js';
-import { h, svg, fill, cap, STATUSES, RANGES } from './lib.js';
+import { h, svg, fill, cap, RANGES } from './lib.js';
 import { glide } from './motion.js';
+import { hot, combo } from './keys.js';
 
 // Icons are drawn on a 16 px grid with one stroke width.
 const ICONS = {
@@ -27,8 +28,8 @@ export const empty = (title, hint, action) => h('div', { class: 'empty' }, h('p'
 export const loading = () => h('div', { class: 'loading', role: 'status' }, h('span', { class: 'sr' }, t('Loading')), Array.from({ length: 27 }, (_, i) => h('i', { style: { '--n': i % 9 + Math.floor(i / 9) } })));
 
 export function button(label, props = {}, name) {
-  const { class: cls = '', ...rest } = props;
-  return h('button', { type: 'button', class: `btn ${cls}`, ...rest }, name && icon(name), h('span', {}, label));
+  const { class: cls = '', hotkey, keys, ...rest } = props;
+  return h('button', { type: 'button', class: `btn ${cls}`, ...(hotkey && hot(hotkey)), ...rest }, name && icon(name), h('span', {}, label), hotkey && combo(hotkey), keys && combo(...keys));
 }
 export const iconButton = (name, label, onclick, props = {}) => h('button', { type: 'button', class: 'btn icononly', 'aria-label': label, title: label, onclick, ...props }, icon(name));
 
@@ -40,9 +41,11 @@ export const ranges = (current, choose) => tabs(Object.keys(RANGES).map((r) => [
 
 // tabs is a pill switch. It is a radio group rather than ARIA tabs because the choices
 // change what is loaded instead of switching between panels that exist already.
+// The keys 1, 2, 3 press them in turn, unless the choices bring keys of their own.
 export function tabs(items, current, choose, label) {
-  return glide(h('div', { class: 'pills', role: 'group', 'aria-label': label }, items.map(([id, text, n]) =>
-    h('button', { type: 'button', 'aria-pressed': String(id === current), onclick: () => choose(id) }, text, n !== undefined && h('span', { class: 'num' }, n)))), label);
+  const own = items.some(([, , key]) => key);
+  return glide(h('div', { class: 'pills', role: 'group', 'aria-label': label, 'data-digits': !own }, items.map(([id, text, key], i) =>
+    h('button', { type: 'button', 'aria-pressed': String(id === current), title: own ? null : `${text} (${i + 1})`, ...(key && hot(key)), onclick: () => id !== current && choose(id) }, text, key && combo(key)))), label);
 }
 
 export const avatar = (name) => h('span', { class: 'avatar', title: name || t('Nobody'), 'aria-label': name || t('Nobody') }, name ? name.slice(0, 2).toUpperCase() : '–');
@@ -85,12 +88,13 @@ export const field = (label, el, hint) => h('label', { class: 'stack' }, label, 
 let people;
 export const assignees = (api) => (people ??= api('/people').then((r) => r.people, () => { people = undefined; return []; }));
 
-export const statusPick = (value, onchange) => pick(t('Status'), value, [...(STATUSES.includes(value) ? [] : [[value, t('Mixed')]]), ...STATUSES.map((s) => [s, t(cap(s))])], onchange, { class: `btn select state-${value}` });
+export const STATUS_KEYS = { o: 'open', i: 'investigating', r: 'resolved', f: 'false_positive' };
+export const statusTabs = (value, onchange) => tabs(Object.entries(STATUS_KEYS).map(([key, s]) => [s, t(cap(s)), key]), value, onchange, t('Set the status'));
 
 export function assignPick(names, value, me, onchange) {
   const all = [['', t('Nobody')], ...names.map((n) => [n, n === me ? `${n} (${t('you')})` : n])];
   if (value && !names.includes(value)) all.push([value, value === '*' ? t('Mixed') : value]);
-  return pick(t('Assigned to'), value, all, onchange);
+  return [pick(t('Assigned to'), value, all, onchange), value !== me && button(t('Assign to me'), { hotkey: 'a', onclick: () => onchange(me) })];
 }
 
 // history folds the entries that one bulk change wrote for many alerts.

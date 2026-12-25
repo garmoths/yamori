@@ -88,7 +88,7 @@ On an Apple M2 with 8 cores, using simulated traffic. [Public attack recordings]
 | Memory of the server, idle and while it stores 300,000 lines | 33 MB, 63 MB |
 | Memory of the server with 3,532 rules, most of them from SigmaHQ | about 145 MB |
 | Memory and processor time of an agent that sends those lines | 22 MB, 0.2 s |
-| First visit to the interface, and every later one | about 110 KB, only changes |
+| First visit to the interface, and every later one | about 115 KB, only changes |
 | Parse and evaluate all rules, one core | about 160,000 events/s |
 | The same with 3,340 rules (SigmaHQ and the bundled ones) | about 74,000 events/s |
 | HTTP to SQLite, 4 clients, 15 s, acknowledged after storage | about 21,700 events/s, 68 MB of memory |

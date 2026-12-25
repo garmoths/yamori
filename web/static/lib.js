@@ -79,8 +79,8 @@ export const active = (a) => a.status === 'open' || a.status === 'investigating'
 
 export function severity(level, label = true) {
   const n = LEVELS.indexOf(level);
-  const lights = [1, 2, 3, 4].map((i) => svg('circle', { cx: i * 6 - 3, cy: 3, r: 2.3, class: i <= Math.max(1, n) ? 'on' : null }));
-  return h('span', { class: `sev sev-${level}`, title: label ? null : t(cap(level)) }, svg('svg', { viewBox: '0 0 24 6', 'aria-hidden': 'true' }, lights),
+  const bars = [1, 2, 3, 4].map((i) => svg('rect', { x: i * 5.2 - 5, y: 15 - i * 3.4, width: 3.6, height: 1 + i * 3.4, rx: 1.2, class: i <= Math.max(1, n) ? 'on' : null }));
+  return h('span', { class: `sev sev-${level}`, title: label ? null : t(cap(level)) }, svg('svg', { viewBox: '0 0 20 16', 'aria-hidden': 'true' }, bars),
     h('span', { class: label ? null : 'sr' }, t(cap(level))));
 }
 
@@ -107,12 +107,25 @@ const TECHNIQUES = {
 export const techniquesOf = (tags) => (tags || []).filter((x) => /^attack\.t\d/i.test(x)).map((x) => x.slice(7).toUpperCase());
 export const techniqueName = (id) => (TECHNIQUES[id] ? t(TECHNIQUES[id]) : '');
 
+// undoable changes alerts and offers to take it back: a key is pressed by mistake sooner or later.
+export async function undoable(alerts, body, said, detail, done) {
+  const send = async (ids, change) => { for (let from = 0; from < ids.length; from += 1000) await api('/alerts', { method: 'PATCH', body: { ids: ids.slice(from, from + 1000), ...change } }); };
+  const field = ['status', 'assignee'].find((k) => k in body), was = field && Map.groupBy(alerts.filter((a) => a.rule_id && a[field] !== body[field]), (a) => a[field] || '');
+  try { await send(alerts.map((a) => a.id), body); } catch (e) { toast(t('Not saved'), e.message); await done(); return; }
+  toast(said, detail, was?.size > 0 && { label: t('Undo'), key: 'z', run: async () => {
+    try { for (const [value, list] of was) await send(list.map((a) => a.id), { [field]: value }); toast(t('Taken back'), detail); } catch (e) { toast(t('Not saved'), e.message); }
+    done();
+  } });
+  await done();
+}
+
 export function toast(title, detail, action) {
   const box = document.getElementById('toasts');
   const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 220); };
   const el = h('div', { class: 'toast', onanimationend: (e) => { if (e.animationName === 'timeout') close(); } }, h('i', { class: 'time' }), h('strong', {}, title), h('span', { class: 'dim' }, detail || ''),
-    action && h('button', { class: 'btn', onclick: () => { close(); action.run(); } }, action.label));
+    action && h('button', { class: 'btn', type: 'button', ...(action.key && { 'data-hotkey': action.key, 'aria-keyshortcuts': action.key }), onclick: () => { close(); action.run(); } }, action.label, action.key && h('span', { class: 'combo', 'aria-hidden': 'true' }, h('kbd', {}, action.key))));
   // The bar runs out in seven seconds and stops while the pointer is on the message.
+  if (action?.key) box.querySelectorAll(`[data-hotkey="${action.key}"]`).forEach((b) => { b.removeAttribute('data-hotkey'); b.querySelector('.combo')?.remove(); }); // the key belongs to the newest
   box.append(el);
   while (box.children.length > 3) box.firstChild.remove();
 }

@@ -1,6 +1,6 @@
-// Text and numbers as lights on a dot matrix board.
+// Words as lights on a dot matrix board.
 import { NAME } from './brand.js';
-import { h, svg, count } from './lib.js';
+import { h, svg } from './lib.js';
 import { calm } from './motion.js';
 
 // Five columns of seven dots for each character, the lowest bit on top.
@@ -36,32 +36,11 @@ export function word(text = NAME) {
   return svg('svg', { class: 'word', viewBox: `0 0 ${b.w} ${b.h}`, 'aria-hidden': 'true' }, b.on.map(([x, y]) => light(x, y, true)));
 }
 
-// digits is a number on the board. set(n) switches only the lights that differ.
-export function digits(n = 0) {
-  const board = svg('svg', { 'aria-hidden': 'true' }), text = h('span', { class: 'sr' }), el = h('span', { class: 'digits' }, board, text);
-  let lights = [], width = 0;
-  el.set = (v) => {
-    const b = bitmap(count(v)), on = new Set(b.on.map(([x, y]) => `${x},${y}`));
-    text.textContent = count(v);
-    if (b.w !== width) {
-      width = b.w; lights = [];
-      for (let x = 0; x < b.w; x++) for (let y = 0; y < 7; y++) lights.push([`${x},${y}`, light(x, y, false, x + y)]);
-      board.setAttribute('viewBox', `0 0 ${b.w} 7`);
-      board.style.setProperty('--w', b.w);
-      board.replaceChildren(...lights.map(([, c]) => c));
-      board.getBoundingClientRect(); // without this the first lights would come on without a transition
-    }
-    for (const [at, c] of lights) c.classList.toggle('on', on.has(at));
-  };
-  el.set(n);
-  return el;
-}
-
 // icon shown in the browser tab: the first letter of the name
 export function favicon() {
   const b = bitmap([...NAME][0]), size = Math.max(b.w, b.h) + 4, dx = (size - b.w) / 2, dy = (size - b.h) / 2;
   const dots = b.on.map(([x, y]) => `<circle cx="${x + dx + .5}" cy="${y + dy + .5}" r=".46"/>`).join('');
-  document.querySelector('link[rel=icon]')?.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${size / 4}" fill="#0a0f0e"/><g fill="#eaf1ee">${dots}</g></svg>`)}`);
+  document.querySelector('link[rel=icon]')?.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${size / 4}" fill="#0a1216"/><g fill="#67bff5">${dots}</g></svg>`)}`);
 }
 
 export const css = (el, name) => getComputedStyle(el).getPropertyValue(name).trim();

@@ -1,9 +1,8 @@
 import { t } from '../i18n.js';
-import { h, fill, api, ago, stamp, clock, span, severity, cap, count, toast, active, who, quote, searchLink, assetLink, hostOf, techniquesOf, techniqueName, LEVELS, STATUSES } from '../lib.js';
+import { h, fill, api, ago, stamp, clock, span, severity, cap, count, toast, undoable, active, who, quote, searchLink, assetLink, hostOf, techniquesOf, techniqueName, LEVELS } from '../lib.js';
 import { flip } from '../motion.js';
-import { problem, loading, empty, page, button, iconButton, icon, history, statusPick, assignPick, assignees, avatar, tabs, pick, field, dialog, statusTag } from '../ui.js';
-
-const HOTKEYS = { i: 'investigating', r: 'resolved', f: 'false_positive' };
+import { hot, combo, plain } from '../keys.js';
+import { problem, loading, empty, page, button, iconButton, icon, history, statusTabs, STATUS_KEYS, assignPick, assignees, avatar, tabs, pick, field, dialog, statusTag } from '../ui.js';
 
 export function alerts({ params, path, go, user, changed }) {
   let id = path[1];
@@ -15,17 +14,19 @@ export function alerts({ params, path, go, user, changed }) {
   const chosen = new Set(), seen = new Set();
   // One noisy rule must not hide the rest, so its alerts share a row until someone looks for them.
   const fold = f.status === 'active' && !f.rule && !f.q;
-  let all = [], people = [], first = true;
+  let all = [], people = [], first = true, current = null;
 
   const update = async (ids, body, said) => {
-    try { await api('/alerts', { method: 'PATCH', body: { ids, ...body } }); toast(said, ids.length > 1 ? `${count(ids.length)} ${t('alerts')}` : ''); chosen.clear(); changed(); } catch (e) { toast(t('Not saved'), e.message); }
-    await Promise.all([load(), show()]);
+    const targets = ids.map((x) => all.find((a) => a.id === x) || (current?.id === x ? current : { id: x }));
+    chosen.clear();
+    await undoable(targets, body, said, ids.length > 1 ? `${count(ids.length)} ${t('alerts')}` : current?.id === ids[0] ? t(current.title) : '', () => { changed(); return Promise.all([load(), show()]); });
   };
   const drawBulk = () => {
     bulk.hidden = !chosen.size;
     if (chosen.size) fill(bulk, h('strong', { class: 'num' }, `${count(chosen.size)} ${t('selected')}`),
-      pick(t('Status'), '', [['', t('Status')], ...STATUSES.map((s) => [s, t(cap(s))])], (v) => v && update([...chosen], { status: v }, t('Status changed'))),
+      Object.entries(STATUS_KEYS).slice(1).map(([key, s]) => h('button', { type: 'button', class: 'btn', onclick: () => update([...chosen], { status: s }, t('Status changed')) }, t(cap(s)), combo(key))),
       pick(t('Assigned to'), '', [['', t('Assign')], ...people.map((n) => [n, n])], (v) => v && update([...chosen], { assignee: v }, t('Assigned'))),
+      h('button', { type: 'button', class: 'btn', onclick: () => update([...chosen], { assignee: user.name }, t('Assigned')) }, t('Assign to me'), combo('a')),
       iconButton('close', t('Clear selection'), () => { chosen.clear(); draw(); }));
   };
   const toggle = (a) => { chosen.has(a) ? chosen.delete(a) : chosen.add(a); draw(); };
@@ -58,16 +59,17 @@ export function alerts({ params, path, go, user, changed }) {
     } catch (e) { fill(list, problem(e)); }
   };
 
-  const comment = h('textarea', { class: 'field', rows: 2, maxlength: 4000, placeholder: t('What did you find?'), 'aria-label': t('Comment') });
+  const comment = h('textarea', { class: 'field', rows: 2, maxlength: 4000, ...hot('c'), placeholder: t('What did you find?'), 'aria-label': t('Comment') });
   const show = async () => {
     if (!id) { fill(detail, empty(t('Select an alert to see its evidence.'), t('Press ? to see the keyboard shortcuts.'))); return; }
     try {
       const { alert: a, events, history: notes } = await api(`/alerts/${encodeURIComponent(id)}`);
+      current = a;
       const around = (at, d) => new Date(+new Date(at) + d).toISOString();
       const pivot = Object.entries(a.entity || {}).map(([k, v]) => `${k}:${quote(v)}`).join(' ');
       const e = a.entity || {}, host = hostOf(a), techniques = techniquesOf(a.tags);
-      fill(detail, h('header', {}, h('div', { class: 'title' }, severity(a.level), h('span', { class: 'group' }, h('a', { class: 'btn', href: `#/incidents/${a.id}` }, icon('incidents'), t('Whole incident')), iconButton('close', t('Close'), () => open('')))), h('h1', {}, t(a.title)),
-        may ? h('div', { class: 'group' }, statusPick(a.status, (v) => update([a.id], { status: v }, t('Status changed'))), assignPick(people, a.assignee, user.name, (v) => update([a.id], { assignee: v }, t('Assigned'))), button(t('Mute'), { class: 'quiet', onclick: () => mute(a, load) })) : statusTag(a.status)),
+      fill(detail, h('header', {}, h('div', { class: 'title' }, severity(a.level), h('span', { class: 'group' }, may && button(t('Mute'), { class: 'quiet', hotkey: 'm', onclick: () => mute(a, load) }), h('a', { class: 'btn', href: `#/incidents/${a.id}`, ...hot('w') }, icon('incidents'), t('Whole incident'), combo('w')), iconButton('close', t('Close'), () => open('')))), h('h1', {}, t(a.title)),
+        may ? h('div', { class: 'triage' }, statusTabs(a.status, (v) => update([a.id], { status: v }, t('Status changed'))), assignPick(people, a.assignee, user.name, (v) => update([a.id], { assignee: v }, t('Assigned')))) : statusTag(a.status)),
       h('dl', { class: 'facts pad' },
         e.src_ip && [h('dt', {}, t('Source')), h('dd', {}, h('a', { class: 'mono', href: assetLink('address', e.src_ip) }, e.src_ip))],
         e.user && [h('dt', {}, t('Account')), h('dd', {}, h('a', { class: 'mono', href: host ? assetLink('account', `${e.user}@${host}`) : searchLink(`user:${quote(e.user)}`) }, e.user))],
@@ -94,13 +96,17 @@ export function alerts({ params, path, go, user, changed }) {
   };
 
   const onKey = (e) => {
-    const list = all.filter((a) => !a.similar), at = list.findIndex((a) => a.id === id), targets = chosen.size ? [...chosen] : id ? [id] : [];
-    if (e.key === 'j' || e.key === 'k') { const next = list[at < 0 ? 0 : at + (e.key === 'j' ? 1 : -1)]; if (next) open(next.id); }
-    else if (e.key === 'Escape' && (id || chosen.size)) { if (chosen.size) { chosen.clear(); draw(); } else open(''); }
-    else if (!may) return;
-    else if (e.key === 'x' && id) toggle(id);
-    else if (e.key === 'a' && targets.length) update(targets, { assignee: user.name }, t('Assigned'));
-    else if (HOTKEYS[e.key] && targets.length) update(targets, { status: HOTKEYS[e.key] }, t('Status changed'));
+    const list = all.filter((a) => !a.similar), at = list.findIndex((a) => a.id === id), targets = [...chosen];
+    const key = plain(e.key);
+    if (key === 'j' || key === 'k') { const next = list[at < 0 ? 0 : at + (key === 'j' ? 1 : -1)]; if (next) open(next.id); return true; }
+    if (key === 'Escape' && (id || chosen.size)) { if (chosen.size) { chosen.clear(); draw(); } else open(''); return true; }
+    if (!may) return false;
+    if (key === 'x' && id) { const a = list[at]; if (a) toggle(a.id); return true; }
+    if (!chosen.size) return false; // one alert has its own buttons
+    if (key === 'a') update(targets, { assignee: user.name }, t('Assigned'));
+    else if (STATUS_KEYS[key]) update(targets, { status: STATUS_KEYS[key] }, t('Status changed'));
+    else return false;
+    return true;
   };
 
   const find = h('input', { type: 'search', class: 'field', placeholder: t('Filter by title, address or name'), 'aria-label': t('Filter by title, address or name'), value: f.q, maxlength: 200 });

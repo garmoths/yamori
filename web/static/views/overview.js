@@ -2,17 +2,18 @@ import { t } from '../i18n.js';
 import { h, fill, api, count, severity, searchLink, assetLink, since, stamp, techniqueName, LEVELS } from '../lib.js';
 import { ranges, problem, loading, panel, meter, icon } from '../ui.js';
 import { activity, bars, waterfall } from '../charts.js';
-import { digits } from '../dots.js';
 import { counter } from '../motion.js';
 import { headline, subtitle, needsWork, urgency } from './incidents.js';
 
 export function overview({ params, go, user }) {
   let range = params.get('range') || '24h', chart, asked = 0;
-  // The board stays while its numbers change, so that only the lights that differ switch.
-  const big = digits(0), title = h('span'), sub = h('p', { class: 'dim' }), pick = h('div'), chartBox = h('div', { class: 'board-chart' });
+  // The board stays while its numbers change, so that only the digits that differ roll.
+  const big = counter(), title = h('span'), sub = h('p', { class: 'dim' }), pick = h('div'), chartBox = h('div', { class: 'board-chart' });
   const tally = Object.fromEntries([...LEVELS].slice(1).reverse().map((l) => [l, counter()]));
-  const board = h('section', { class: 'hero board' }, h('div', { class: 'hero-top' }, h('div', { class: 'hero-say' }, big, h('div', {}, h('h1', {}, title), sub)), pick), chartBox,
+  const board = h('section', { class: 'hero panel' }, h('div', { class: 'hero-top' }, h('div', { class: 'hero-say' }, big, h('div', {}, h('h1', {}, title), sub)), pick), chartBox,
     h('div', { class: 'tally' }, Object.entries(tally).map(([l, n]) => h('a', { href: `#/alerts?status=active&level=${l}` }, severity(l), n))));
+  const legend = h('p', { class: 'keyline' }, h('span', {}, h('i'), t('Events')), h('span', {}, h('i', { class: 'red' }), t('Alerts')));
+  big.classList.add('big');
   const body = h('div', {}, loading());
   const drawRanges = () => fill(pick, ranges(range, (r) => go(`#/overview?range=${r}`)));
 
@@ -27,12 +28,12 @@ export function overview({ params, go, user }) {
       const levels = Object.fromEntries(stats.open_by_level.map((c) => [c.key, c.count]));
       const risky = assets.filter((a) => a.score > 0).slice(0, 6);
       const n = worst.length || fresh.length;
-      big.set(n); big.classList.toggle('alarm', worst.length > 0);
+      big.set(n); big.classList.toggle('some', n > 0); big.classList.toggle('alarm', worst.length > 0);
       title.textContent = worst.length ? t(n === 1 ? 'critical attack is waiting for you' : 'critical attacks are waiting for you') : n ? t(n === 1 ? 'attack is waiting for you' : 'attacks are waiting for you') : t('All clear');
       sub.textContent = worst.length && fresh.length > worst.length ? `${count(fresh.length - worst.length)} ${t('less urgent ones are open as well')}` : waiting.length > fresh.length ? `${count(waiting.length - fresh.length)} ${t('more are being investigated')}` : `${count(stats.events)} ${t('events checked in this period')}`;
       for (const [l, c] of Object.entries(tally)) c.set(levels[l] || 0);
       const data = { buckets: stats.buckets, alerts: stats.alert_buckets, from, to };
-      if (chart) chart.update(data); else fill(chartBox, chart = activity({ ...data, height: 132, open: (a, b) => go(searchLink('', { from: a.toISOString(), to: b.toISOString() })) }));
+      if (chart) chart.update(data); else fill(chartBox, legend, chart = activity({ ...data, height: 132, open: (a, b) => go(searchLink('', { from: a.toISOString(), to: b.toISOString() })) }));
       fill(body,
         !stats.events && !assets.length && h('section', { class: 'panel start' }, h('h2', {}, t('No logs have arrived yet')), h('p', { class: 'dim' }, t('Connect a server and its logs show up here within seconds.')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/sources?add=1' }, t('Add a log source'))),
         order.length > 0 && panel(t('Open attacks'), h('a', { class: 'link', href: '#/incidents' }, t('All incidents')), waterfall(order.slice(0, 7).map((i) => ({

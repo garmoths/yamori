@@ -12,25 +12,24 @@ function responsive(box, draw) {
 
 const label = (at, wide) => (wide ? stamp(at).slice(0, 5) : hhmm(at)); // days need a date, hours a time
 
-// lights draws columns of dots that grow to their value, events up and alerts down. Both
-// return to the last heights, so an update moves only what changed.
-function lights(box) {
+// columns draws bars that grow to their value, events up and alerts down. Both return to the
+// last heights, so an update moves only what changed.
+function columns(box) {
   let up = [], down = [], nowUp = [], nowDown = [], geo = null, hover = -1, age = 0;
   const { el, paint } = canvas(box, (ctx) => {
     if (!geo) return;
-    const { left, top, slot, k, pitch, rows, alRows, n } = geo, dim = new Path2D(), ev = new Path2D(), al = new Path2D(), r = pitch * .38;
-    for (let i = 0; i < n; i++) {
-      const near = hover < 0 ? 0 : Math.max(0, 1 - Math.abs(i - hover) / 3), size = r * (1 + near * .3);
-      for (let c = 0; c < k; c++) {
-        const x = left + i * slot + (c + .5) * pitch;
-        for (let y = 0; y < rows + alRows; y++) {
-          const above = y < rows, on = above ? rows - y <= nowUp[i] + .5 : y - rows < nowDown[i] - .5, path = !on ? dim : above ? ev : al;
-          const cy = top + (y + .5) * pitch + (above ? 0 : 4), s = on ? size : r * .62;
-          path.moveTo(x + s, cy); path.arc(x, cy, s, 0, 7);
-        }
-      }
-    }
-    for (const [path, color] of [[dim, '--off'], [ev, '--on'], [al, '--critical']]) { ctx.fillStyle = css(box, color); ctx.fill(path); }
+    const { left, top, slot, base, end, n, lines = [] } = geo, gap = Math.min(4, Math.max(1, slot * .22)), wide = slot - gap;
+    const rect = (x, y, w, tall, color) => { ctx.fillStyle = css(box, color); ctx.fillRect(x, y, w, tall); };
+    if (hover >= 0) rect(left + hover * slot, top, slot, end - top, '--soft');
+    for (const y of lines) rect(left, Math.round(base - y), slot * n, 1, '--line');
+    const bars = (heights, color, from, to) => {
+      const r = Math.min(3, wide / 2);
+      ctx.fillStyle = css(box, color); ctx.beginPath();
+      heights.forEach((v, i) => { if (v > .2) ctx.roundRect(left + i * slot + gap / 2, to < 0 ? from - v : from, wide, v, to < 0 ? [r, r, 0, 0] : [0, 0, r, r]); });
+      ctx.fill();
+    };
+    bars(nowUp, '--bar', base, -1); bars(nowDown, '--critical', base + 3, 1);
+    rect(left, base + 1, slot * n, 1, '--line2');
   });
   const run = frames(el, (ms) => {
     age += ms;
@@ -38,7 +37,7 @@ function lights(box) {
     const go = (now, goal) => goal.forEach((v, i) => {
       if (age < i * 9) { moving = true; return; } // from left to right
       now[i] += (v - now[i]) * Math.min(1, ms / 110);
-      if (Math.abs(v - now[i]) > .02) moving = true; else now[i] = v;
+      if (Math.abs(v - now[i]) > .3) moving = true; else now[i] = v;
     });
     go(nowUp, up); go(nowDown, down);
     paint();
@@ -55,35 +54,34 @@ function lights(box) {
   };
 }
 
-const dotsFor = (v, max, rows) => (v > 0 ? Math.max(1, Math.round(v / max * rows)) : 0);
+const tall = (v, max, room) => (v > 0 ? Math.max(2, v / max * room) : 0); // one event is still seen
 
 // activity shows events and alerts on one time axis, each on its own scale: they differ by
 // orders of magnitude, so a shared one would hide the alerts. The alerts say their highest value.
 export function activity({ height = 120, open, ...first }) {
-  const box = h('div', { class: 'chart' }), tip = h('div', { class: 'tip', hidden: true }), dots = lights(box), over = h('div', { class: 'over' });
+  const box = h('div', { class: 'chart' }), tip = h('div', { class: 'tip', hidden: true }), cols = columns(box), over = h('div', { class: 'over' });
   let data = first, width = 0;
   const draw = () => {
     if (!width) return;
     const { buckets, alerts, from, to } = data, w = width;
     const n = buckets.length, t0 = +new Date(from), step = (+new Date(to) - t0) / n, wide = step * n > 2 * 86400e3;
-    const left = 40, top = 8, slot = (w - left) / n, k = Math.max(1, Math.round(slot / 5.4) - 1), pitch = slot / (k + (k > 1 ? 1 : .35));
-    const rows = Math.max(3, Math.round(height / pitch)), alRows = alerts ? Math.max(3, Math.round(34 / pitch)) : 0, base = top + rows * pitch, end = base + alRows * pitch + (alerts ? 4 : 0), H = Math.ceil(end + 22);
+    const left = 46, top = 8, slot = (w - left) / n, room = alerts ? 36 : 0, base = top + height, end = base + room + 3, H = end + 24;
     const max = nice(Math.max(...buckets, 1)), amax = alerts ? Math.max(...alerts, 1) : 1, every = Math.ceil(n / Math.max(2, Math.floor((w - left) / 84)));
     const brush = svg('rect', { class: 'brush', y: top, height: end - top, width: 0 });
     let start = null, stop = 0;
     const at = (e) => Math.min(n - 1, Math.max(0, Math.floor((e.clientX - root.getBoundingClientRect().left - left) / slot)));
     const show = (i) => {
       tip.replaceChildren(h('strong', {}, wide ? stamp(t0 + i * step).slice(0, 11) : `${hhmm(t0 + i * step)} – ${hhmm(t0 + (i + 1) * step)}`), h('div', { class: 'num' }, `${count(buckets[i])} ${t('events')}`), alerts && h('div', { class: 'num' }, `${alerts[i]} ${t('alerts')}`) || '');
-      tip.hidden = false; dots.hover(i);
+      tip.hidden = false; cols.hover(i);
       const cx = left + (i + .5) * slot, tw = tip.offsetWidth;
       tip.style.transform = `translateX(${cx + 14 + tw > w ? cx - tw - 14 : cx + 14}px)`;
     };
-    const hide = () => { tip.hidden = true; dots.hover(-1); };
+    const hide = () => { tip.hidden = true; cols.hover(-1); };
     const mark = () => { const a = Math.min(start, stop), b = Math.max(start, stop) + 1; brush.setAttribute('x', left + a * slot); brush.setAttribute('width', (b - a) * slot); };
     const choose = (a, b) => open(new Date(t0 + a * step), new Date(t0 + (b + 1) * step));
     const root = svg('svg', { viewBox: `0 0 ${w} ${H}`, height: H, role: 'group', 'aria-label': t('Events over time') },
-      [max / 2, max].map((v) => svg('text', { x: left - 10, y: base - v / max * (base - top) + (v === max ? 9 : 4), 'text-anchor': 'end' }, short(v))),
-      alerts && svg('text', { class: 'red', x: left - 10, y: end - 2, 'text-anchor': 'end' }, short(amax)),
+      [max / 2, max].map((v) => svg('text', { x: left - 10, y: base - v / max * height + (v === max ? 9 : 5), 'text-anchor': 'end' }, short(v))),
+      alerts && svg('text', { x: left - 10, y: end - 2, 'text-anchor': 'end' }, short(amax)),
       buckets.map((_, i) => i % every === 0 && i * slot < w - left - 34 && svg('text', { x: left + i * slot, y: H - 4 }, label(t0 + i * step, wide))),
       brush,
       buckets.map((v, i) => svg('rect', { class: 'band', x: left + i * slot, y: top, width: slot, height: end - top, tabindex: 0, role: 'button',
@@ -98,23 +96,23 @@ export function activity({ height = 120, open, ...first }) {
     const place = busy ? [...over.querySelectorAll('.band')].indexOf(document.activeElement) : -1;
     over.replaceChildren(root);
     if (place >= 0) over.querySelectorAll('.band')[place]?.focus();
-    dots.set({ left, top, slot, k, pitch, rows, alRows, n }, buckets.map((v) => dotsFor(v, max, rows)), (alerts || buckets).map((v) => (alerts ? dotsFor(v, amax, alRows) : 0)));
+    cols.set({ left, top, slot, base, end, n, lines: [height / 2, height] }, buckets.map((v) => tall(v, max, height)), (alerts || buckets).map((v) => (alerts ? tall(v, amax, room) : 0)));
   };
-  box.append(dots.el, over, tip);
+  box.append(cols.el, over, tip);
   box.update = (next) => { data = { ...data, ...next }; draw(); };
   return responsive(box, (w) => { width = w; draw(); });
 }
 
 // pulse is the small board in the footer: is anything arriving?
-export function pulse(rows = 5) {
-  const box = h('div', { class: 'pulse', 'aria-hidden': 'true' }), dots = lights(box);
+export function pulse(height = 36) {
+  const box = h('div', { class: 'pulse', 'aria-hidden': 'true' }), cols = columns(box);
   let data = null, width = 0;
   const draw = () => {
     if (!data || !width) return;
     const n = data[0].length, slot = width / n, max = Math.max(...data[0], 1);
-    dots.set({ left: 0, top: 0, slot, k: 1, pitch: slot, rows, alRows: 1, n }, data[0].map((v) => dotsFor(v, max, rows)), data[1].map((v) => (v ? 1 : 0)));
+    cols.set({ left: 0, top: 0, slot, base: height, end: height + 10, n }, data[0].map((v) => tall(v, max, height)), data[1].map((v) => (v ? 6 : 0)));
   };
-  box.append(dots.el);
+  box.append(cols.el);
   box.set = (events, alerts) => { data = [events, alerts]; draw(); };
   return responsive(box, (w) => { width = w; draw(); });
 }
@@ -177,7 +175,7 @@ export function graph(columns, edges, href) {
       return p;
     });
     const nodes = [...place.values()].map(({ x, y, node, kind }) => {
-      const chars = Math.floor((nodeW - 20) / 7.3), name = node.label.length > chars ? `${node.label.slice(0, chars - 1)}…` : node.label;
+      const chars = Math.floor((nodeW - 22) / 8.2), name = node.label.length > chars ? `${node.label.slice(0, chars - 1)}…` : node.label;
       const g = svg(node.more ? 'g' : 'a', { class: 'node', href: node.more ? null : href(kind, node.id.slice(node.id.indexOf(':') + 1)) }, svg('title', {}, node.label),
         svg('rect', { x: x + .5, y: y + .5, width: nodeW - 1, height: nodeH - 1, rx: 10 }), svg('text', { x: x + 12, y: y + 20 }, name));
       parts.push([node.first, null, g]);

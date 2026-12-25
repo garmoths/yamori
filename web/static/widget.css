@@ -1,8 +1,8 @@
 :root {
-  color-scheme: light; --bg: #fafcfb; --line: #dde3e0; --ink: #0f1614; --ink2: #4a5653; --on: #1b2623; --good: #0c7d4c; --warning: #a94a08; --critical: #c92613;
-  font: 13.5px/1.4 -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light; --bg: #fff; --line: #dae1e5; --ink: #131f26; --ink2: #3b4a53; --on: #131f26; --good: #0f663a; --warning: #924413; --critical: #a91518; /* the same colours as in app.css */
+  font: 14.5px/1.45 -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
-:root[data-theme="dark"] { color-scheme: dark; --bg: #151b1a; --line: #2a3432; --ink: #eaf1ee; --ink2: #a5b2ae; --on: #e4ece9; --good: #3ccf8a; --warning: #ff8f45; --critical: #ff5240; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #131c21; --line: #283238; --ink: #eef2f5; --ink2: #bfc9cf; --on: #eef2f5; --good: #78e1a5; --warning: #fcb177; --critical: #ff958e; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: var(--bg); color: var(--ink); }
 main { padding: 16px 18px; }
@@ -10,5 +10,5 @@ a { color: inherit; text-decoration: none; } a:hover { text-decoration: underlin
 header { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 550; } .mark { height: 14px; } .word { height: 100%; display: block; } .word circle { fill: var(--on); }
 .ok { color: var(--good); } .warning { color: var(--warning); } .critical { color: var(--critical); }
 dl { display: grid; grid-template-columns: repeat(4, 1fr); margin: 14px 0; border: solid var(--line); border-width: 1px 0; }
-dl div { display: flex; flex-direction: column-reverse; padding: 10px 0; } dd { font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.2; } dt { font-size: 12.5px; color: var(--ink2); }
+dl div { display: flex; flex-direction: column-reverse; padding: 10px 0; } dd { font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.2; } dt { font-size: 13.5px; color: var(--ink2); }
 main > p { margin-top: 8px; } ul { list-style: none; } li { display: flex; gap: 10px; padding: 4px 0; } li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } time, .dim { color: var(--ink2); font-variant-numeric: tabular-nums; }

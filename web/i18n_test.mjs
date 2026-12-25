@@ -15,8 +15,9 @@ const source = files.map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n'
 test('every fixed text has a Turkish translation', () => {
   const used = [...source.matchAll(/\bt\('((?:[^'\\]|\\.)*)'\)/g)].map((m) => m[1]);
   const choices = [...source.matchAll(/\bt\([^()']*(?:'[^']*'[^()']*)?\? '([^']*)' : '([^']*)'\)/g)].flatMap((m) => [m[1], m[2]]);
-  assert.ok(used.length > 200);
-  assert.deepEqual([...new Set([...used, ...choices])].filter((k) => k && !translated(k)), []);
+  const shortcuts = [...readFileSync(new URL('keys.js', dir), 'utf8').matchAll(/\], '([^']+)'\]/g)].map((m) => m[1]);
+  assert.ok(used.length > 200 && shortcuts.length > 20);
+  assert.deepEqual([...new Set([...used, ...choices, ...shortcuts])].filter((k) => k && !translated(k)), []);
 });
 
 test('no translation is left over', () => {

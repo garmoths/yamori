@@ -2,6 +2,7 @@ import { t } from '../i18n.js';
 import { h, fill, api, ago, stamp, count, severity, toast, since, techniquesOf, techniqueName, cap, LEVELS, who } from '../lib.js';
 import { problem, loading, empty, page, panel, tabs, button, icon, ask, copyButton, pick } from '../ui.js';
 import { eventRow } from './search.js';
+import { hot, combo, SEND, SAVE } from '../keys.js';
 
 const about = (r) => t((r.description || '').replace(/\s+/g, ' '));
 const newID = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -112,7 +113,7 @@ function list({ params, user, go, changed }) {
     } catch (e) { fill(box, problem(e)); }
   };
   load();
-  return { el: [page(t('Rules'), t('What Nazar looks for in your logs.'), tabs([['all', t('All')], ['custom', t('Own')], ['off', t('Switched off')], ['busy', t('Most alerts')], ['quiet', t('Never fired')]], show, (v) => go(`#/rules?show=${v}`), t('Show')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/rules/new' }, icon('plus'), t('New rule'))),
+  return { el: [page(t('Rules'), t('What Nazar looks for in your logs.'), tabs([['all', t('All')], ['custom', t('Own')], ['off', t('Switched off')], ['busy', t('Most alerts')], ['quiet', t('Never fired')]], show, (v) => go(`#/rules?show=${v}`), t('Show')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/rules/new', ...hot('n') }, icon('plus'), t('New rule'), combo('n'))),
     noisy, mutes, h('div', { class: 'filters' }, find), box] };
 }
 
@@ -137,7 +138,7 @@ function editor({ path, user, go }) {
     const shade = h('div', { class: 'shade', 'aria-hidden': 'true' }), verdict = h('p', { class: 'verdict', role: 'status' });
     const area = h('textarea', { spellcheck: 'false', autocapitalize: 'none', wrap: 'off', 'aria-label': t('Rule text'), value: text, readonly: !may && !fresh });
     const out = h('div', { class: 'panel result' }, empty(t('Test the rule before you use it'), t('Stored events are replayed through the rule to show what it would have caught. No alerts are created.')));
-    const size = () => { fill(shade, paint(area.value)); area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; area.style.width = 'auto'; area.style.width = `${Math.max(area.scrollWidth, area.parentElement?.clientWidth || 0)}px`; };
+    const size = () => { fill(shade, paint(area.value)); area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; area.style.width = 'auto'; area.style.width = `${area.scrollWidth}px`; };
     const body = () => ({ rule: area.value, id });
     const check = async () => { // compiles only: the period is one second long
       if (user.role === 'viewer' || !mine) return;
@@ -153,7 +154,7 @@ function editor({ path, user, go }) {
       escaped = false;
     });
     let range = '24h';
-    const run = button(t('Test'), { onclick: async () => {
+    const run = button(t('Test'), { 'data-send': true, keys: SEND, onclick: async () => {
       run.disabled = true; fill(out, loading());
       try {
         const r = await api(`/rules/test?from=${since(range)}`, { method: 'POST', body: body() });
@@ -163,7 +164,7 @@ function editor({ path, user, go }) {
       } catch (e) { fill(out, h('div', { class: 'pad' }, problem(e))); }
       run.disabled = false;
     } }, 'play');
-    const save = button(t(fresh ? 'Create rule' : 'Save'), { class: 'primary', onclick: async () => {
+    const save = button(t(fresh ? 'Create rule' : 'Save'), { class: 'primary', 'data-save': true, keys: SAVE, onclick: async () => {
       try { const r = await api('/rules', { method: 'POST', body: body() }); if (fresh) sessionStorage.removeItem('draft'); toast(t('Rule is in use'), ''); go(`#/rules/${encodeURIComponent(r.id)}`); } catch (e) { verdict.className = 'verdict bad'; fill(verdict, icon('close'), e.message); }
     } });
     const remove = async () => {

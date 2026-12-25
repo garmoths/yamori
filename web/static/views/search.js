@@ -2,6 +2,7 @@ import { t } from '../i18n.js';
 import { h, fill, api, stamp, hhmm, count, quote, searchLink, since, toast } from '../lib.js';
 import { problem, loading, empty, page, button, icon, iconButton, ranges, dialog, field, ask } from '../ui.js';
 import { activity } from '../charts.js';
+import { combo } from '../keys.js';
 
 const FIELDS = { host: 'Machine', product: 'System', service: 'Service', user: 'Account', src_ip: 'Source', outcome: 'Outcome' };
 
@@ -51,7 +52,7 @@ export function search({ params, go, user }) {
   };
   load(); summarize(); listSaved();
   return { el: [page(t('Events'), null, from && button(`${stamp(from)} – ${hhmm(to || Date.now())}`, { 'aria-pressed': 'true', title: t('Remove the period'), onclick: () => run(input.value, { range }) }, 'close'), ranges(from ? '' : range, (r) => run(input.value, { range: r }))),
-    h('form', { class: 'query', onsubmit: (e) => { e.preventDefault(); run(); } }, icon('search'), input, user.role !== 'viewer' && q && iconButton('save', t('Save this search'), save), h('button', { class: 'btn primary' }, t('Find'))), saved,
+    h('form', { class: 'query', onsubmit: (e) => { e.preventDefault(); run(); } }, icon('search'), input, combo('/'), user.role !== 'viewer' && q && iconButton('save', t('Save this search'), save), h('button', { class: 'btn primary' }, t('Find'))), saved,
     h('div', { class: 'explore' }, facets, h('div', { class: 'panel' }, h('header', {}, total, h('span', { class: 'dim' }, t('Drag over the chart to zoom in'))), chart, out, h('p', { class: 'pad' }, more)))] };
 }
 

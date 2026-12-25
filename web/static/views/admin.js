@@ -123,7 +123,7 @@ export function sources({ params }) {
   both();
   const timer = setInterval(both, 15000);
   if (params.get('add')) queueMicrotask(() => { history.replaceState(null, '', '#/sources'); addSource(load); });
-  return { el: [page(t('Log sources'), t('Machines and programs that send logs to Nazar.'), button(t('Add a log source'), { class: 'primary', onclick: () => addSource(load) }, 'plus')), box, panel(t('Network devices'), null, net)], close: () => clearInterval(timer) };
+  return { el: [page(t('Log sources'), t('Machines and programs that send logs to Nazar.'), button(t('Add a log source'), { class: 'primary', hotkey: 'n', onclick: () => addSource(load) }, 'plus')), box, panel(t('Network devices'), null, net)], close: () => clearInterval(timer) };
 }
 
 const ROLES = { viewer: ['Viewer', 'sees everything, changes nothing'], analyst: ['Analyst', 'also works on alerts and mutes'], admin: ['Administrator', 'also manages rules, sources and users'] };
@@ -147,7 +147,7 @@ export function users({ user }) {
     name.focus();
   };
   load().catch((e) => fill(box, problem(e)));
-  return { el: [page(t('Users'), t('Who can sign in and what they may do.'), button(t('Add user'), { class: 'primary', onclick: add }, 'plus')), box] };
+  return { el: [page(t('Users'), t('Who can sign in and what they may do.'), button(t('Add user'), { class: 'primary', hotkey: 'n', onclick: add }, 'plus')), box] };
 }
 
 const ACTIONS = { login: 'signed in', 'login.failed': 'failed to sign in', logout: 'signed out', 'alert.update': 'worked on alert', 'alert.triage': 'worked on alert', 'mute.create': 'muted', 'mute.delete': 'ended mute', 'rule.create': 'created rule', 'rule.update': 'changed rule', 'rule.delete': 'deleted rule', 'rule.enable': 'switched on rule', 'rule.disable': 'switched off rule', 'token.create': 'added source', 'invite.create': 'created a join code for', 'key.create': 'created key', 'key.delete': 'deleted key', 'token.revoke': 'revoked source', 'user.create': 'added user', 'user.update': 'changed user', 'search.save': 'saved search', 'search.delete': 'deleted search', 'list.save': 'updated threat list', 'list.delete': 'deleted threat list', 'settings.change': 'changed settings', 'mfa.enable': 'turned on two-step login', 'mfa.disable': 'turned off two-step login', 'mfa.reset': 'reset two-step login', 'password.change': 'changed the password' };

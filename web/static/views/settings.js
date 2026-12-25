@@ -50,7 +50,7 @@ export function threats({ user }) {
   const past = panel(t('Were they here before?'), bar, h('p', { class: 'pad dim' }, t('Checks stored events against the lists as they are now.')), found);
   past.hidden = true;
   draw(); load();
-  return { el: [page(t('Threat lists'), t('Known malicious addresses, domains and files. An alert is raised when one shows up in any log.'), admin && button(t('Add a threat list'), { class: 'primary', onclick: () => editList('', load) }, 'plus')), box, past] };
+  return { el: [page(t('Threat lists'), t('Known malicious addresses, domains and files. An alert is raised when one shows up in any log.'), admin && button(t('Add a threat list'), { class: 'primary', hotkey: 'n', onclick: () => editList('', load) }, 'plus')), box, past] };
 }
 
 const size = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GB` : `${Math.round(n / 2 ** 20)} MB`);
