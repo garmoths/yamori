@@ -12,8 +12,8 @@ import (
 
 	"nazar/internal/detect"
 	"nazar/internal/enrich"
+	"nazar/internal/event"
 	"nazar/internal/notify"
-	"nazar/internal/query"
 	"nazar/internal/store"
 )
 
@@ -285,13 +285,8 @@ func (s *Server) searchLists(w http.ResponseWriter, r *http.Request, _ store.Use
 		First     time.Time `json:"first_seen"`
 		Last      time.Time `json:"last_seen"`
 	}
-	l, hits, scanned, cursor := enrich.NewLists(items), map[string]*hit{}, 0, ""
-	for scanned < backtestEvents {
-		page, next, err := s.store.Events(ctx, store.Search{Filter: query.Filter{SQL: "1"}, From: from, To: to, Cursor: cursor, Limit: 5000})
-		if err != nil {
-			return errors.Join(err, ctx.Err())
-		}
-		scanned += len(page)
+	l, hits := enrich.NewLists(items), map[string]*hit{}
+	scanned, truncated, err := s.newest(ctx, from, to, func(page []*event.Event) {
 		for _, ev := range page { // newest first
 			ind, name, ok := l.Match(ev)
 			if !ok {
@@ -305,16 +300,16 @@ func (s *Server) searchLists(w http.ResponseWriter, r *http.Request, _ store.Use
 			h.Count++
 			h.First = ev.Time
 		}
-		if cursor = next; cursor == "" {
-			break
-		}
+	})
+	if err != nil {
+		return err
 	}
 	out := make([]*hit, 0, len(hits))
 	for _, h := range hits {
 		out = append(out, h)
 	}
 	slices.SortFunc(out, func(a, b *hit) int { return b.Last.Compare(a.Last) })
-	return reply(w, http.StatusOK, map[string]any{"scanned": scanned, "truncated": cursor != "", "found": len(out), "hits": out[:min(200, len(out))]})
+	return reply(w, http.StatusOK, map[string]any{"scanned": scanned, "truncated": truncated, "found": len(out), "hits": out[:min(200, len(out))]})
 }
 
 func (s *Server) forward(a []detect.Alert) {

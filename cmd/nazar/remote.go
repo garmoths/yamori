@@ -38,6 +38,10 @@ func ask(question, def string) (string, error) {
 	return cmp.Or(strings.TrimSpace(s), def), nil
 }
 
+func yes(answer string) bool {
+	return slices.Contains([]string{"y", "yes", "e", "evet"}, strings.ToLower(answer))
+}
+
 // oneByte keeps a buffered reader from swallowing input meant for the next question.
 type oneByte struct{ f *os.File }
 
@@ -85,7 +89,7 @@ func connect(args []string) error {
 			if !term.IsTerminal(int(os.Stdin.Fd())) {
 				return errors.New("the key is not known, name it with -pin")
 			}
-			if a, err := ask(tr("Trust this server? [y/N] "), "n"); err != nil || !slices.Contains([]string{"y", "yes", "e", "evet"}, strings.ToLower(a)) {
+			if a, err := ask(tr("Trust this server? [y/N] "), "n"); err != nil || !yes(a) {
 				return errors.Join(errors.New("not connected"), err)
 			}
 			*pin = found

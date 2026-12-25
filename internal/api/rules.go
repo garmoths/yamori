@@ -164,6 +164,23 @@ func (s *Server) switchRule(w http.ResponseWriter, r *http.Request, u store.User
 
 const backtestEvents = 50_000
 
+// newest reads stored events in pages, from new to old, up to a limit.
+func (s *Server) newest(ctx context.Context, from, to time.Time, use func([]*event.Event)) (scanned int, truncated bool, err error) {
+	cursor := ""
+	for scanned < backtestEvents {
+		page, next, err := s.store.Events(ctx, store.Search{Filter: query.Filter{SQL: "1"}, From: from, To: to, Cursor: cursor, Limit: 5000})
+		if err != nil {
+			return scanned, false, errors.Join(err, ctx.Err())
+		}
+		scanned += len(page)
+		use(page)
+		if cursor = next; cursor == "" {
+			break
+		}
+	}
+	return scanned, cursor != "", nil
+}
+
 // testRule compiles a draft and replays stored events through it without raising alerts. For
 // a rule it counts matching events, for a correlation the alerts it would have raised.
 func (s *Server) testRule(w http.ResponseWriter, r *http.Request, _ store.User) error {
@@ -190,28 +207,23 @@ func (s *Server) testRule(w http.ResponseWriter, r *http.Request, _ store.User) 
 			}
 		}
 	}
-	scanned, matched, cursor := 0, 0, ""
+	matched := 0
 	samples, kept := []*event.Event{}, []*event.Event{}
-	for scanned < backtestEvents {
-		page, next, err := s.store.Events(ctx, store.Search{Filter: query.Filter{SQL: "1"}, From: from, To: to, Cursor: cursor, Limit: 5000})
-		if err != nil {
-			return errors.Join(err, ctx.Err())
-		}
-		scanned += len(page)
+	scanned, truncated, err := s.newest(ctx, from, to, func(page []*event.Event) {
 		if correlation {
 			kept = append(kept, page...)
-		} else {
-			for _, ev := range page {
-				if len(single.Match(ev)) > 0 {
-					if matched++; len(samples) < 20 {
-						samples = append(samples, ev)
-					}
+			return
+		}
+		for _, ev := range page {
+			if len(single.Match(ev)) > 0 {
+				if matched++; len(samples) < 20 {
+					samples = append(samples, ev)
 				}
 			}
 		}
-		if cursor = next; cursor == "" {
-			break
-		}
+	})
+	if err != nil {
+		return err
 	}
 	alerts := []detect.Alert{}
 	if correlation { // counting over time only works from old to new
@@ -230,5 +242,5 @@ func (s *Server) testRule(w http.ResponseWriter, r *http.Request, _ store.User) 
 		}
 	}
 	return reply(w, http.StatusOK, map[string]any{"id": id, "correlation": correlation, "scanned": scanned, "matched": matched,
-		"truncated": cursor != "", "samples": samples, "alerts": alerts})
+		"truncated": truncated, "samples": samples, "alerts": alerts})
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"nazar/internal/client"
 	"nazar/internal/console"
 	"nazar/internal/logs"
+	"nazar/internal/ruleset"
 	"nazar/internal/selfcert"
 	"nazar/internal/store"
 )
@@ -123,10 +126,19 @@ func (m machine) start(service string) error {
 // install turns this machine into a server that also watches itself.
 func install(args []string) error {
 	f := flag.NewFlagSet("install", flag.ContinueOnError)
+	look := f.Bool("check", false, "only show what is found on this machine, change nothing")
+	pack := f.String("pack", "", "rules to use: basic, balanced or wide (default: ask)")
 	alone := f.Bool("no-agent", false, "do not send the logs of this machine to the server")
-	name := f.String("admin", "", "name of the first administrator (default: ask); the password is read from the terminal or stdin")
+	name := f.String("admin", "", "name of the first administrator (default: admin); the password is read from the terminal or stdin")
 	if err := f.Parse(args); err != nil {
 		return err
+	}
+	if !slices.Contains([]string{"", ruleset.Basic, ruleset.Balanced, ruleset.Wide}, *pack) {
+		return errors.New("-pack must be basic, balanced or wide")
+	}
+	if *look {
+		show(console.NewPrinter(os.Stdout), machine{root: "/"}.survey())
+		return nil
 	}
 	m, err := thisMachine()
 	if err != nil {
@@ -134,6 +146,14 @@ func install(args []string) error {
 	}
 	ctx, stop := untilStopped()
 	defer stop()
+	if _, err := os.Stat(m.path(units + "nazar.service")); err != nil {
+		if m.listening()[8787] {
+			return errors.New("another program already uses port 8787, stop it first; sudo ss -ltnp shows its name")
+		}
+		say("Found on this machine:")
+		show(console.NewPrinter(os.Stdout), m.survey())
+		fmt.Println()
+	}
 	say("Installing the server")
 	if err := errors.Join(m.installProgram(), m.unit("nazar.service", deploy.ServerUnit),
 		m.unit("nazar-backup.service", deploy.BackupUnit), m.unit("nazar-backup.timer", deploy.BackupTimer)); err != nil {
@@ -151,8 +171,19 @@ func install(args []string) error {
 		return fmt.Errorf("the server did not start, see journalctl -u nazar: %w", err)
 	}
 	if needed {
-		if err := firstAdmin(ctx, client.New(client.Profile{URL: here, Pin: pin}), m.path(serverData), *name); err != nil {
+		c := client.New(client.Profile{URL: here, Pin: pin})
+		pw, err := firstAdmin(ctx, c, m.path(serverData), *name)
+		if err != nil {
 			return err
+		}
+		if pw != "" {
+			var q asker
+			if term.IsTerminal(int(os.Stdin.Fd())) {
+				q = ask
+			}
+			if err := firstChoices(ctx, c, cmp.Or(*name, "admin"), pw, *pack, q); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := os.Stat(m.path(tokenPath)); !*alone && err != nil {
@@ -202,35 +233,31 @@ func ownPin(data string) (string, error) {
 	return k.Pin()
 }
 
-func firstAdmin(ctx context.Context, c *client.Client, data, name string) error {
+// firstAdmin returns the password, or "" if the account has to be created in the browser.
+func firstAdmin(ctx context.Context, c *client.Client, data, name string) (string, error) {
 	code, err := os.ReadFile(filepath.Join(data, setupFile))
 	if err != nil {
-		return err
+		return "", err
 	}
 	typed := term.IsTerminal(int(os.Stdin.Fd()))
 	if name == "" && !typed {
 		say("Create the first administrator in the browser with this setup code: %s", code)
-		return nil
+		return "", nil
 	}
+	name = cmp.Or(name, "admin")
 	for {
-		who := name
-		if who == "" {
-			if who, err = ask(tr("Name of the administrator [admin]: "), "admin"); err != nil {
-				return err
-			}
-		}
 		if typed {
-			fmt.Fprintln(os.Stderr, tr("Choose a password with 12 or more characters."))
+			fmt.Fprintf(os.Stderr, tr("Choose a password for the administrator %s, 12 or more characters.")+"\n", name)
 		}
 		pw, err := readPassword()
 		if err != nil {
-			return err
+			return "", err
 		}
 		if err = auth.CheckPolicy(pw); err == nil {
-			err = c.Do(ctx, "POST", "/setup", map[string]string{"code": string(code), "name": who, "password": pw}, nil)
+			err = c.Do(ctx, "POST", "/setup", map[string]string{"code": string(code), "name": name, "password": pw}, nil)
 		}
 		if err == nil || !typed {
-			return err
+			return pw, err
 		}
 		fmt.Fprintln(os.Stderr, "nazar:", err)
 	}
@@ -345,7 +372,13 @@ func join(args []string) error {
 	if err != nil {
 		return err
 	}
-	return m.join(ctx, address, *pin, f.Arg(1), *name, f.Args()[2:])
+	if err := m.join(ctx, address, *pin, f.Arg(1), *name, f.Args()[2:]); err != nil {
+		return err
+	}
+	if f.NArg() == 2 { // whoever names the files knows what is left out
+		show(console.NewPrinter(os.Stdout), m.gaps(logs.Find(m.root)))
+	}
+	return nil
 }
 
 func exchange(ctx context.Context, address, pin, code, name, old string) (string, error) {

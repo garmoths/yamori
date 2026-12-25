@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ import (
 	"nazar/internal/auth"
 	"nazar/internal/client"
 	"nazar/internal/logs"
+	"nazar/internal/ruleset"
 	"nazar/internal/store"
 )
 
@@ -361,5 +363,95 @@ func TestCheckAndOffset(t *testing.T) {
 	}
 	if b.Bytes()[from-1] != '\n' {
 		t.Error("starts inside a line")
+	}
+}
+
+// Everything the scan reports comes from files, so a directory can stand for a machine.
+func TestSurvey(t *testing.T) {
+	t.Setenv("NAZAR_LANG", "en")
+	root := t.TempDir()
+	put := func(p, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(root, p), text)
+	}
+	put("etc/os-release", "NAME=x\nPRETTY_NAME=\"Debian GNU/Linux 13\"\n")
+	put("proc/meminfo", "MemTotal:        2097152 kB\nMemFree: 1 kB\n")
+	put("proc/net/tcp", "  sl  local_address rem_address   st\n   0: 00000000:0050 00000000:0000 0A 0\n   1: 0100007F:2253 0100007F:0050 01 0\n")
+	put("proc/net/tcp6", "  sl  local_address rem_address   st\n   0: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 0\n")
+	put("run/systemd/journal/socket", "")
+	m := machine{root: root}
+	if open := m.listening(); !open[80] || !open[22] || open[8787] {
+		t.Errorf("%v", open)
+	}
+	text := func() (s string) {
+		for _, f := range m.survey() {
+			s += f.name + ": " + f.detail + "\n"
+		}
+		return s
+	}
+	if got := text(); !strings.Contains(got, "Debian GNU/Linux 13") || !strings.Contains(got, "2.0 GB RAM") || !strings.Contains(got, "systemd journal") || !strings.Contains(got, "Web server: running, but") {
+		t.Errorf("%s", got)
+	}
+	// The web server says itself where it writes.
+	put("etc/nginx/sites-enabled/shop", "server {\n  # access_log /srv/old.log;\n  access_log /srv/shop/visits.log combined;\n}\n")
+	put("srv/shop/visits.log", "")
+	if got := text(); !strings.Contains(got, "/srv/shop/visits.log") || strings.Contains(got, "old.log") || strings.Contains(got, "Web server: running, but") {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestFirstChoices(t *testing.T) {
+	silence(t)
+	t.Setenv("NAZAR_LANG", "en")
+	s := server(t)
+	defer s.stop()
+	ctx := context.Background()
+	c := client.New(client.Profile{URL: s.address, Pin: s.pin})
+	const pw = "a long test passphrase"
+	code, _ := os.ReadFile(filepath.Join(s.data, setupFile))
+	if err := c.Do(ctx, "POST", "/setup", map[string]string{"code": string(code), "name": "admin", "password": pw}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var posts int
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if posts++; r.URL.Path == "/wrong" {
+			w.WriteHeader(404)
+		}
+	}))
+	defer hook.Close()
+	old := ruleset.Community
+	ruleset.Community.URL = hook.URL + "/wrong" // no rules there, the installation goes on
+	defer func() { ruleset.Community = old }()
+
+	var asked []string
+	answers := []string{"y", "no address", hook.URL + "/wrong", hook.URL + "/right"}
+	q := func(question, def string) (string, error) {
+		asked = append(asked, question)
+		if len(answers) == 0 {
+			return def, nil
+		}
+		a := answers[0]
+		answers = answers[1:]
+		return a, nil
+	}
+	if err := firstChoices(ctx, c, "admin", pw, "", q); err != nil || len(asked) != 4 || posts != 3 {
+		t.Errorf("%v, %d questions, %d requests", err, len(asked), posts)
+	}
+	var state struct{ Webhook, Pack string }
+	if err := c.Do(ctx, "POST", "/login", map[string]string{"name": "admin", "password": pw, "code": ""}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(c.Do(ctx, "GET", "/settings", nil, &state), c.Do(ctx, "GET", "/packs", nil, &state)); err != nil || state.Pack != "basic" || !strings.Contains(hook.URL, state.Webhook) || state.Webhook == "" {
+		t.Errorf("%+v %v", state, err)
+	}
+	// A script answers with flags and is asked nothing.
+	if err := firstChoices(ctx, c, "admin", "wrong password", "", nil); err != nil {
+		t.Errorf("without questions nothing is needed: %v", err)
+	}
+	if err := firstChoices(ctx, c, "admin", pw, "basic", nil); err != nil {
+		t.Error(err)
 	}
 }

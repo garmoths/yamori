@@ -22,6 +22,23 @@ import (
 type finding struct {
 	name, detail, help string
 	bad                bool
+	note               bool // worth knowing, but nothing is broken
+}
+
+func show(p console.Printer, list []finding) (bad bool) {
+	for _, c := range list {
+		mark := p.Paint("✓", console.Good)
+		if c.bad {
+			mark, bad = p.Paint("✗", console.Bad), true
+		} else if c.note {
+			mark = "!"
+		}
+		fmt.Println(mark, console.Fit(tr(c.name), 24), console.Clean(c.detail))
+		if (c.bad || c.note) && c.help != "" {
+			fmt.Println("  " + console.Fit("", 24) + " " + p.Paint(tr(c.help), console.Dim))
+		}
+	}
+	return bad
 }
 
 // doctor looks for the usual reasons why something does not work and says how to fix them.
@@ -32,23 +49,12 @@ func doctor(args []string) error {
 	}
 	ctx, stop := untilStopped()
 	defer stop()
-	p, bad := console.NewPrinter(os.Stdout), false
 	fmt.Println(build.String())
 	m, err := thisMachine()
 	if err != nil {
 		m.root = "/" // without systemd or sudo only some checks are possible
 	}
-	for _, c := range m.examine(ctx) {
-		mark := p.Paint("✓", console.Good)
-		if c.bad {
-			mark, bad = p.Paint("✗", console.Bad), true
-		}
-		fmt.Println(mark, console.Fit(tr(c.name), 24), console.Clean(c.detail))
-		if c.bad && c.help != "" {
-			fmt.Println("  " + console.Fit("", 24) + " " + p.Paint(tr(c.help), console.Dim))
-		}
-	}
-	if bad {
+	if show(console.NewPrinter(os.Stdout), m.examine(ctx)) {
 		return errFound
 	}
 	return nil
@@ -62,7 +68,7 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 			return false
 		}
 		if m.run("systemctl", "is-active", "--quiet", unit) != nil {
-			add(finding{name, tr("not running"), log, true})
+			add(finding{name, tr("not running"), log, true, false})
 		} else {
 			add(finding{name: name, detail: tr("running")})
 		}
@@ -72,7 +78,7 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 	if sources := logs.Find(m.root); len(sources) == 0 && runtime.GOOS != "linux" {
 		// Other systems keep their logs elsewhere, so this is no fault.
 	} else if len(sources) == 0 {
-		add(finding{"Logs", tr("none found in the usual places"), "Name a file, for example: nazar check /path/to/access.log", true})
+		add(finding{"Logs", tr("none found in the usual places"), "Name a file, for example: nazar check /path/to/access.log", true, false})
 	} else {
 		locked := ""
 		for _, s := range sources {
@@ -88,7 +94,7 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 			}
 		}
 		if locked != "" {
-			add(finding{"Logs", fmt.Sprintf(tr("%s cannot be read"), locked), "Run this with sudo.", true})
+			add(finding{"Logs", fmt.Sprintf(tr("%s cannot be read"), locked), "Run this with sudo.", true, false})
 		} else {
 			add(finding{name: "Logs", detail: sourceNames(sources)})
 		}
@@ -97,7 +103,7 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 	if service("Server", "nazar.service", "See the reason with: journalctl -u nazar") {
 		if free, total, err := disk.Space(m.path(serverData)); err == nil {
 			add(finding{"Disk", fmt.Sprintf(tr("%.1f GB free of %.1f GB"), float64(free)/(1<<30), float64(total)/(1<<30)),
-				"Make room, or lower -max-size in nazar.service.", disk.Low(free, total)})
+				"Make room, or lower -max-size in nazar.service.", disk.Low(free, total), false})
 		}
 		copies, _ := filepath.Glob(m.path("/var/backups/nazar/*"))
 		var last time.Time
@@ -107,9 +113,9 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 			}
 		}
 		if last.IsZero() {
-			add(finding{"Backup", tr("none yet"), "Make one now: sudo systemctl start nazar-backup", true})
+			add(finding{"Backup", tr("none yet"), "Make one now: sudo systemctl start nazar-backup", true, false})
 		} else {
-			add(finding{"Backup", last.Format("2006-01-02 15:04"), "The daily backup did not run, see: journalctl -u nazar-backup", time.Since(last) > 49*time.Hour})
+			add(finding{"Backup", last.Format("2006-01-02 15:04"), "The daily backup did not run, see: journalctl -u nazar-backup", time.Since(last) > 49*time.Hour, false})
 		}
 	}
 
@@ -121,18 +127,18 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 		}
 		switch {
 		case errors.Is(err, client.ErrPin):
-			add(finding{"Connection", err.Error(), "The server has another key. If it was set up again, join again: nazar invite", true})
+			add(finding{"Connection", err.Error(), "The server has another key. If it was set up again, join again: nazar invite", true, false})
 		case err != nil:
-			add(finding{"Connection", err.Error(), "Check that the server runs and that port 8787 is open.", true})
+			add(finding{"Connection", err.Error(), "Check that the server runs and that port 8787 is open.", true, false})
 		default:
 			res.Body.Close()
 			add(finding{name: "Connection", detail: c.address})
 			if theirs := res.Header.Get("Nazar-Version"); theirs != build.Number {
-				add(finding{"Version", fmt.Sprintf(tr("the server has %s"), theirs), "Run: sudo nazar update", true})
+				add(finding{"Version", fmt.Sprintf(tr("the server has %s"), theirs), "Run: sudo nazar update", true, false})
 			}
 			if at, err := http.ParseTime(res.Header.Get("Date")); err == nil {
 				if off := time.Since(at).Abs(); off > 2*time.Minute {
-					add(finding{"Clock", fmt.Sprintf(tr("differs from the server by %s"), off.Round(time.Second)), "Turn on time synchronization: sudo timedatectl set-ntp true", true})
+					add(finding{"Clock", fmt.Sprintf(tr("differs from the server by %s"), off.Round(time.Second)), "Turn on time synchronization: sudo timedatectl set-ntp true", true, false})
 				}
 			}
 		}
@@ -145,7 +151,7 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 			if e := (*client.Error)(nil); errors.As(err, &e) {
 				help = "Sign in again with: nazar connect"
 			}
-			add(finding{"Terminal", err.Error(), help, true})
+			add(finding{"Terminal", err.Error(), help, true, false})
 		} else {
 			add(finding{name: "Terminal", detail: fmt.Sprintf(tr("connected to %s"), c.Name())})
 		}

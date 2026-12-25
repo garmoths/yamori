@@ -145,6 +145,9 @@ func New(cfg Config, st *store.Store) *Server {
 	route("POST /api/v1/rules", auth.Admin, s.saveRule)
 	route("DELETE /api/v1/rules/{id}", auth.Admin, s.deleteRule)
 	route("PUT /api/v1/rules/{id}/enabled", auth.Admin, s.switchRule)
+	route("GET /api/v1/packs", auth.Viewer, s.packs)
+	route("PUT /api/v1/packs", auth.Admin, s.usePack)
+	route("POST /api/v1/packs/test", auth.Admin, s.testPack)
 	route("GET /api/v1/lists", auth.Viewer, s.lists)
 	route("POST /api/v1/lists", auth.Admin, s.saveList)
 	route("DELETE /api/v1/lists/{id}", auth.Admin, s.deleteList)
@@ -175,7 +178,7 @@ func New(cfg Config, st *store.Store) *Server {
 func (s *Server) Attach(p *pipeline.Pipeline, m *ruleset.Manager) error {
 	s.pipe, s.manager = p, m
 	m.Use(p)
-	p.Enrich(s.enricher.Apply)
+	p.Enrich(func(ev *event.Event) { s.enricher.Apply(ev); m.Saw(ev) })
 	return errors.Join(s.loadLists(s.life), s.loadSettings(s.life))
 }
 

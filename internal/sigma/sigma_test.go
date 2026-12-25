@@ -297,7 +297,7 @@ func TestReadExtra(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{dir, file} {
-		set, skipped, err := ReadExtra(base, p)
+		set, skipped, err := ReadExtra(base, p, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +311,7 @@ func TestReadExtra(t *testing.T) {
 	if len(base.IDs()) != 1 {
 		t.Error("the original set was changed")
 	}
-	if _, _, err := ReadExtra(base, t.TempDir()); err == nil {
+	if _, _, err := ReadExtra(base, t.TempDir(), nil); err == nil {
 		t.Error("an empty directory was accepted")
 	}
 }

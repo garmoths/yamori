@@ -1,5 +1,16 @@
 # Changes
 
+## 0.12.0 (2026-12-25)
+
+Rule packs, and an installation that looks at the machine first.
+
+- Three packs on the Rules page: Basic has the 267 bundled rules, Balanced adds 1,716 tested SigmaHQ rules of high severity, Wide adds all 3,302
+- Only rules for logs that arrive are loaded. When a new kind of log appears, its rules follow within seconds
+- A trial replays the stored events of the last seven days and shows how many more alerts a pack would raise. If one rule causes most of them, it starts switched off
+- The SigmaHQ rules are downloaded only when a pack needs them. The program knows their checksum and refuses any other file
+- `nazar install` shows the system, the logs and what is missing, then asks for a password and two things it cannot find out. `nazar install -check` only looks
+- Web server logs in unusual places are found through the configuration of nginx and Apache
+
 ## 0.11.0 (2026-12-25)
 
 Easier to read, colours with a meaning, and a key for everything that is done often.

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -152,6 +154,42 @@ var places = []Source{
 	{"nginx", "/var/log/apache2/domlogs/*"},                // cPanel
 }
 
+// configs are the files in which web servers name their access logs.
+var configs = []string{"/etc/nginx/nginx.conf", "/etc/nginx/conf.d/*.conf", "/etc/nginx/sites-enabled/*", "/etc/nginx/vhosts.d/*.conf",
+	"/etc/apache2/sites-enabled/*", "/etc/apache2/conf-enabled/*", "/etc/httpd/conf/httpd.conf", "/etc/httpd/conf.d/*.conf"}
+
+var accessLog = regexp.MustCompile(`(?mi)^\s*(?:access_log|CustomLog)\s+"?(/[^\s;"$%|{}]+)`)
+
+// configured returns access logs outside the usual places, as the web servers name them.
+func configured(root string) (out []Source) {
+	for _, c := range configs {
+		files, _ := filepath.Glob(filepath.Join(root, c))
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil || len(b) > 1<<20 {
+				continue
+			}
+			for _, m := range accessLog.FindAllSubmatch(b, -1) {
+				s := Source{"nginx", path.Clean(string(m[1]))}
+				usual := slices.ContainsFunc(places, func(p Source) bool { ok, _ := path.Match(p.Path, s.Path); return ok })
+				if !usual && !slices.Contains(out, s) && holds(root, s) {
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// holds reports whether a log exists and has the expected format. An empty file has no format
+// yet, but its place says what it will hold.
+func holds(root string, s Source) bool {
+	return slices.ContainsFunc(Files(filepath.Join(root, s.Path)), func(p string) bool {
+		info, err := os.Stat(p)
+		return err == nil && info.Mode().IsRegular() && (info.Size() == 0 || GuessFile(p) == s.Format)
+	})
+}
+
 // Find lists the logs of this machine. root is "/" except in tests. The journal already holds
 // what the files under /var/log repeat, so those are used only without it.
 func Find(root string) []Source {
@@ -166,13 +204,9 @@ func Find(root string) []Source {
 		}
 	}
 	for _, s := range places {
-		// An empty file has no format yet, but its place says what it will hold.
-		if slices.ContainsFunc(Files(filepath.Join(root, s.Path)), func(p string) bool {
-			info, err := os.Stat(p)
-			return err == nil && (info.Size() == 0 || GuessFile(p) == s.Format)
-		}) {
+		if holds(root, s) {
 			out = append(out, s)
 		}
 	}
-	return out
+	return append(out, configured(root)...)
 }

@@ -401,7 +401,7 @@ dialog::backdrop { background: rgb(5 12 18 / .55); animation: fade .2s; } @keyfr
 .sheet > header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 14px 14px 8px 24px; background: var(--panel); }
 .sheet > header h2 { font-size: 18px; letter-spacing: -.015em; } .sheet > header .btn { background: none; border-color: transparent; }
 .sheet-body { padding: 10px 24px 24px; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; } .form .actions { margin-top: 2px; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; } .form .actions { margin-top: 2px; }
 .command { width: min(600px, calc(100vw - 24px)); margin-top: 12vh; overflow: hidden; }
 .command input { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 19px 24px; font-size: 17px; outline: 0; }
 .command-list { position: relative; max-height: 50vh; overflow-y: auto; margin: 8px; } .command-list .glider { right: 0; border-radius: 12px; transition: transform .22s var(--soft-spring); }
@@ -418,6 +418,9 @@ dialog::backdrop { background: rgb(5 12 18 / .55); animation: fade .2s; } @keyfr
 .choices label { display: flex; gap: 11px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 13px; cursor: pointer; transition: border-color var(--quick), background var(--quick); } .choices label:hover { border-color: var(--ink3); }
 .choices label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--soft); } .choices strong { display: block; font-weight: 550; }
 .choices input { margin: 2px 0 0; flex: none; }
+.choices.one { grid-template-columns: 1fr; } .choices .tag { margin-left: 8px; } .pack-count { white-space: nowrap; }
+.pack-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px 20px; margin-bottom: 16px; }
+.pack-detail { margin-top: 18px; } .pack-detail p { margin-top: 10px; } .pack-result { margin: 18px 0 8px; } .pack-result b { font-size: 22px; }
 .snippet { margin-top: 18px; } .snippet header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; } .snippet .btn { height: 32px; padding: 0 12px; font-size: 13.5px; }
 .snippet pre { background: var(--bg); border-radius: 12px; padding: 13px 16px; overflow: auto; max-height: 210px; line-height: 1.55; }
 .waiting { display: flex; align-items: center; gap: 10px; margin-top: 20px; padding: 13px 16px; border: 1px solid var(--line2); border-radius: 13px; } .waiting .dot { background: var(--accent); animation: pulse 1s infinite alternate; } .waiting.ok .icon { color: var(--good); }
@@ -472,7 +475,7 @@ dialog::backdrop { background: rgb(5 12 18 / .55); animation: fade .2s; } @keyfr
   .wf-row { grid-template-columns: minmax(0, 1fr); gap: 0; } .wf-row .wf-track { height: 24px; margin: 0; } .wf-axis > span { display: none; } .wf-row:not(.wf-axis):not(.wf-head) { padding-bottom: 6px; } .wf-head .wf-track { height: 100%; }
   .incidents .steps, .incidents .avatar { display: none; } .chain { display: flex; flex-wrap: wrap; gap: 6px 14px; } .chain li { display: none; } .chain .on { display: block; }
   .player { flex-wrap: wrap; } .player input { flex: 1; } .now { flex-basis: 100%; }
-  .filters form, .filters .field { width: 100%; } .rules .tag { display: none; } .choices { grid-template-columns: 1fr; } .why { display: none; }
+  .filters form, .filters .field { width: 100%; } .rules .tag { display: none; } .choices { grid-template-columns: 1fr; } .why { display: none; } .pack-rows .item { flex-wrap: nowrap; padding-left: 0; padding-right: 0; } .pack-detail .facts { grid-template-columns: 1fr; gap: 2px; } .pack-detail dd { margin-bottom: 8px; }
   .gate { align-items: end; padding: 12px; } .gate-form { min-height: 0; padding: 28px 24px 20px; margin: 34vh 0 0; } .gate-form h1 { font-size: 26px; } .mfa { flex-direction: column; align-items: flex-start; }
   .field, .btn, .command input { font-size: 16px; } .btn { font-size: 15px; } .combo { display: none; }
   .query .btn.primary { padding: 0 18px; }

@@ -152,7 +152,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"POST", "/api/v1/me/mfa/new", "", auth.Viewer}, {"POST", "/api/v1/me/mfa", `{}`, auth.Viewer}, {"DELETE", "/api/v1/me/mfa", `{}`, auth.Viewer},
 		{"GET", "/api/v1/incidents/x", "", auth.Viewer}, {"GET", "/api/v1/people", "", auth.Viewer}, {"GET", "/api/v1/assets?kind=host", "", auth.Viewer},
 		{"GET", "/api/v1/assets/host?name=x", "", auth.Viewer}, {"GET", "/api/v1/events/summary", "", auth.Viewer}, {"GET", "/api/v1/searches", "", auth.Viewer},
-		{"POST", "/api/v1/searches", `{}`, auth.Analyst}, {"DELETE", "/api/v1/searches/99", "", auth.Analyst}, {"GET", "/api/v1/rules/x", "", auth.Viewer},
+		{"POST", "/api/v1/searches", `{}`, auth.Analyst}, {"DELETE", "/api/v1/searches/99", "", auth.Analyst}, {"GET", "/api/v1/rules/x", "", auth.Viewer}, {"GET", "/api/v1/packs", "", auth.Viewer}, {"PUT", "/api/v1/packs", `{}`, auth.Admin}, {"POST", "/api/v1/packs/test", `{}`, auth.Admin},
 		{"POST", "/api/v1/rules", `{}`, auth.Admin}, {"DELETE", "/api/v1/rules/x", "", auth.Admin}, {"PUT", "/api/v1/rules/x/enabled", `{}`, auth.Admin},
 		{"PUT", "/api/v1/users/99", `{"role":"viewer"}`, auth.Admin},
 		{"GET", "/api/v1/syslog", "", auth.Admin}, {"GET", "/api/v1/lists", "", auth.Viewer}, {"GET", "/api/v1/lists/matches", "", auth.Viewer}, {"POST", "/api/v1/lists", `{}`, auth.Admin}, {"DELETE", "/api/v1/lists/99", "", auth.Admin},

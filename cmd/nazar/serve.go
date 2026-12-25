@@ -169,6 +169,7 @@ func listenUntil(ctx context.Context, o options) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go reload(ctx, manager)
+	go manager.Watch(ctx, time.Hour)
 	go retain(ctx, st, o.retention, o.alertRetention)
 	if cfg.MaxBytes > 0 {
 		go limit(ctx, st, cfg.MaxBytes, time.Minute)

@@ -170,6 +170,9 @@ func New(p Profile) *Client {
 	return c
 }
 
+// Patient allows requests that take the server minutes, such as a download.
+func (c *Client) Patient() { c.http.Timeout = 11 * time.Minute }
+
 // Error is an answer that reports a problem.
 type Error struct {
 	Status int

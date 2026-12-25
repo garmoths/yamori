@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"nazar/internal/detect"
 	"nazar/internal/sigma"
@@ -41,13 +42,20 @@ type Manager struct {
 	base     sigma.Set
 	custom   map[string]sigma.Set
 	problems map[string]string
+	pack     string
+	seen     atomic.Uint32 // kinds of logs that have arrived, see areas
+	grown    chan struct{}
+	fetching sync.Mutex
 }
 
 // Load reads all rules and returns the engine to start with. An invalid file is an error; a
 // custom rule that no longer fits, for example after an update, is skipped and reported.
 func Load(ctx context.Context, files fs.FS, st *store.Store, extra ...string) (*Manager, *sigma.Engine, error) {
-	m := &Manager{files: files, st: st, extra: extra}
-	base, err := Read(files, extra...)
+	m := &Manager{files: files, st: st, extra: extra, grown: make(chan struct{}, 1)}
+	if err := m.loadPack(ctx); err != nil {
+		return nil, nil, err
+	}
+	base, err := m.read(ctx, m.pack)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -63,7 +71,7 @@ func Read(files fs.FS, extra ...string) (sigma.Set, error) {
 	}
 	for _, p := range extra {
 		var skipped []error
-		if set, skipped, err = sigma.ReadExtra(set, p); err != nil {
+		if set, skipped, err = sigma.ReadExtra(set, p, nil); err != nil {
 			return set, err
 		}
 		for _, s := range skipped {
@@ -160,7 +168,7 @@ func parseOne(text string) (sigma.Set, error) {
 func (m *Manager) Reload(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	base, err := Read(m.files, m.extra...)
+	base, err := m.read(ctx, m.pack)
 	if err != nil {
 		return err
 	}

@@ -419,7 +419,7 @@ func ReadFS(fsys fs.FS) (Set, error) {
 // ReadExtra reads a directory or .zip file with rules by other people and adds them to base.
 // Their files change without our doing, so one that does not fit is reported and left out
 // instead of stopping the server.
-func ReadExtra(base Set, file string) (Set, []error, error) {
+func ReadExtra(base Set, file string, keep func(*Rule) bool) (Set, []error, error) {
 	info, err := os.Stat(file)
 	if err != nil {
 		return base, nil, err
@@ -451,6 +451,9 @@ func ReadExtra(base Set, file string) (Set, []error, error) {
 	}
 	out := Set{slices.Clone(base.Rules), slices.Clone(base.Correlations)}
 	for _, r := range more.Rules {
+		if keep != nil && !keep(r) {
+			continue
+		}
 		if r.Pack = path.Base(filepath.ToSlash(file)); fresh(r.ID, r.Name, r.Source) {
 			out.Rules = append(out.Rules, r)
 		}

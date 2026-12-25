@@ -21,7 +21,7 @@ func TestTurkishSentences(t *testing.T) {
 	}
 	same(console.Running)
 	n := 0
-	for _, f := range []string{"remote.go", "install.go", "watch.go", "main.go"} {
+	for _, f := range []string{"remote.go", "install.go", "survey.go", "watch.go", "main.go"} {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

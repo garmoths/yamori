@@ -2,6 +2,7 @@ import { t } from '../i18n.js';
 import { h, fill, api, ago, stamp, count, severity, toast, since, techniquesOf, techniqueName, cap, LEVELS, who } from '../lib.js';
 import { problem, loading, empty, page, panel, tabs, button, icon, ask, copyButton, pick } from '../ui.js';
 import { eventRow } from './search.js';
+import { packBar } from './packs.js';
 import { hot, combo, SEND, SAVE } from '../keys.js';
 
 const about = (r) => t((r.description || '').replace(/\s+/g, ' '));
@@ -114,7 +115,7 @@ function list({ params, user, go, changed }) {
   };
   load();
   return { el: [page(t('Rules'), t('What Nazar looks for in your logs.'), tabs([['all', t('All')], ['custom', t('Own')], ['off', t('Switched off')], ['busy', t('Most alerts')], ['quiet', t('Never fired')]], show, (v) => go(`#/rules?show=${v}`), t('Show')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/rules/new', ...hot('n') }, icon('plus'), t('New rule'), combo('n'))),
-    noisy, mutes, h('div', { class: 'filters' }, find), box] };
+    packBar(user, load), noisy, mutes, h('div', { class: 'filters' }, find), box] };
 }
 
 // paint colours YAML line by line. The coloured copy lies under a transparent textarea.

@@ -26,7 +26,7 @@ sudo ./nazar check
 sudo ./nazar install
 ```
 
-It sets up the service, a daily backup and its own certificate, asks for the first account, and watches the machine it runs on. This prints the one line to run on each other server:
+It looks for logs on the machine, says what is missing, and asks for a password and two more things: whether someone will look at the alerts every day, and where to send messages. Then it sets up the service, a daily backup and its own certificate, and watches the machine it runs on. `nazar install -check` only looks and changes nothing. This prints the one line to run on each other server:
 
 ```bash
 sudo nazar invite
@@ -47,7 +47,7 @@ The installer and the services have only been tested against an imitated system 
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
 - **Ships 267 rules** for Windows, Linux, web servers, your own applications, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
-- **Loads community rules**: a whole [SigmaHQ](https://github.com/SigmaHQ/sigma) release works as it is, and Nazar points out the rule that causes most of the noise.
+- **Has rule packs**: Basic, Balanced and Wide add none, 1,716 or 3,302 rules of the [SigmaHQ](https://github.com/SigmaHQ/sigma) project. A trial on your own stored events shows how many more alerts a pack would raise. Only rules for logs that arrive are loaded.
 - **Works without a server**: `nazar check` and `nazar watch` look at the machine they run on, `nazar scan` at Windows `.evtx` files or copied text logs. Formats are recognized by content.
 - **Works from the terminal**: a live view, search, and closing alerts, with JSON output and exit codes for scripts.
 - **Fits into your admin panel**: a small window with the open alerts, a JSON address for your own code, and alerts about password guessing against the panel itself.
@@ -229,7 +229,9 @@ jq -c '.Records[]' cloudtrail-file.json >> /var/spool/nazar/cloudtrail.json
 
 **Connect Windows machines** with a forwarder that writes JSON, such as Winlogbeat or NXLog, and ship its output file with `-format windows`. Sysmon events are recognized too. There is no Windows service for the agent yet.
 
-**Add community rules** by downloading a release from the SigmaHQ project and naming the file. The rules have their own license. A rule that Nazar cannot use is reported and left out:
+**Choose a rule pack** on the Rules page, or with `nazar install -pack balanced`. The server downloads the SigmaHQ rules from GitHub (3 MB) and accepts only the release this version was tested with. They have their own license, the Detection Rule License 1.1. A server without internet access takes the file `sigma_all_rules.zip` of release r2026-07-01 as `rules/sigmahq-r2026-07-01.zip` below its data directory.
+
+**Add other rules** by naming a directory or .zip file. A rule that Nazar cannot use is reported and left out:
 
 ```bash
 ./bin/nazar serve -extra-rules sigma_all_rules.zip

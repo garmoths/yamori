@@ -63,7 +63,7 @@ export function jump(pages, go) {
 
 const HELP = [
   ['Everywhere', [[FIND, 'Find a page, a machine or a command'], [['g'], 'Go to a page, then its letter'], [['/'], 'Search'], [['j', 'k'], 'Next or previous row'], [['↵'], 'Open it'], [['1', '–', '5'], 'Choose a tab or a period'], [['Esc'], 'Back or close'], [['t'], 'Switch theme'], [['?'], 'Keyboard shortcuts']]],
-  ['Rules and sources', [[['n'], 'Add something new'], [SEND, 'Send a comment, test a rule'], [SAVE, 'Save the rule']]],
+  ['Rules and sources', [[['n'], 'Add something new'], [SEND, 'Send a comment, test a rule'], [SAVE, 'Save the rule'], [['p'], 'Change the pack']]],
   ['Alerts and incidents', [[['a'], 'Assign to me'], [['i'], 'Investigating'], [['r'], 'Resolved'], [['f'], 'False positive'], [['o'], 'Open again'], [['z'], 'Undo'], [['x'], 'Select alert'], [['w'], 'Whole incident'], [['m'], 'Mute'], [['c'], 'Write a comment'], [['d'], 'Download the report'], [['p'], 'Play the attack']]],
 ];
 export function keymap() {

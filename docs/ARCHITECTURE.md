@@ -14,6 +14,10 @@
 
 **Community rules may fail, own rules may not.** An invalid file in `-rules` stops the start, because it would leave a gap that nobody notices. Files in `-extra-rules` are written by others and change without our doing, so a bad one is logged and left out.
 
+**A pack loads only what can match.** 2,571 of the 3,302 SigmaHQ rules are for Windows and useless on a Linux server. Each event is assigned to one of six areas by its product and category, and a new area triggers a reload two seconds later. An event in that gap is checked by the bundled rules only. The alternative, loading everything, costs memory on every small server for a case that happens once per area.
+
+**The rule release is pinned by its checksum.** Rules decide what a server notices, so whoever could change the download could switch detection off without a trace. The price is that new community rules arrive with a new version of the program. Until the new file is there, the previous one stays in use.
+
 **Late events get their own window.** A window follows the newest event. An event that is too old for it opens a second one, so a machine that delivers its logs late, or one with a clock that runs ahead, cannot make the engine blind to the rest.
 
 **One set of names for Windows.** The same act appears in different places: a registry change as Sysmon 13 or Security 4657, a script as PowerShell 4104 or 800. The parser gives them the field names of Sysmon, so that one rule covers all of them.
@@ -91,6 +95,7 @@
 | Stolen password | Two-step login (TOTP, checked against the RFC 6238 vectors). A code works once, also when two logins arrive together. Five wrong codes per account in five minutes |
 | Accounts without two-step login | An administrator can require it. Open sessions are then limited to setting it up, and it cannot be turned off again. The administrator must use it first |
 | Fresh server taken over by a stranger | One-time setup code, see above |
+| Changed community rules at the download address | The checksum of the release is part of the program. Another file is not loaded |
 | Poisoned or broken threat feed | Private networks are skipped, a download without usable entries does not replace the list. A feed that lists a legitimate public address still causes false alarms |
 | Stolen session | Changing the password or two-step login asks for the password again and ends all other sessions |
 | CSRF | `SameSite=Strict` cookies and Go's cross-origin check |
