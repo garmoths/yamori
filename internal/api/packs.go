@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"slices"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/ruleset"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/ruleset"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 func (s *Server) packs(w http.ResponseWriter, r *http.Request, _ store.User) error {

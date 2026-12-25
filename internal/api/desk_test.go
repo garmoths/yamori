@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/risk"
-	"nazar/internal/store"
+	"yamori/internal/risk"
+	"yamori/internal/store"
 )
 
 func (e *env) attack(users ...string) {

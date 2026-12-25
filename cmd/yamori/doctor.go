@@ -11,11 +11,11 @@ import (
 	"runtime"
 	"time"
 
-	"nazar/internal/build"
-	"nazar/internal/client"
-	"nazar/internal/console"
-	"nazar/internal/disk"
-	"nazar/internal/logs"
+	"yamori/internal/build"
+	"yamori/internal/client"
+	"yamori/internal/console"
+	"yamori/internal/disk"
+	"yamori/internal/logs"
 )
 
 // finding is the result of one check. help says what to do about it.
@@ -78,7 +78,7 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 	if sources := logs.Find(m.root); len(sources) == 0 && runtime.GOOS != "linux" {
 		// Other systems keep their logs elsewhere, so this is no fault.
 	} else if len(sources) == 0 {
-		add(finding{"Logs", tr("none found in the usual places"), "Name a file, for example: nazar check /path/to/access.log", true, false})
+		add(finding{"Logs", tr("none found in the usual places"), "Name a file, for example: yamori check /path/to/access.log", true, false})
 	} else {
 		locked := ""
 		for _, s := range sources {
@@ -100,12 +100,12 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 		}
 	}
 
-	if service("Server", "nazar.service", "See the reason with: journalctl -u nazar") {
+	if service("Server", "yamori.service", "See the reason with: journalctl -u yamori") {
 		if free, total, err := disk.Space(m.path(serverData)); err == nil {
 			add(finding{"Disk", fmt.Sprintf(tr("%.1f GB free of %.1f GB"), float64(free)/(1<<30), float64(total)/(1<<30)),
-				"Make room, or lower -max-size in nazar.service.", disk.Low(free, total), false})
+				"Make room, or lower -max-size in yamori.service.", disk.Low(free, total), false})
 		}
-		copies, _ := filepath.Glob(m.path("/var/backups/nazar/*"))
+		copies, _ := filepath.Glob(m.path("/var/backups/yamori/*"))
 		var last time.Time
 		for _, c := range copies {
 			if info, err := os.Stat(c); err == nil && info.ModTime().After(last) {
@@ -113,13 +113,13 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 			}
 		}
 		if last.IsZero() {
-			add(finding{"Backup", tr("none yet"), "Make one now: sudo systemctl start nazar-backup", true, false})
+			add(finding{"Backup", tr("none yet"), "Make one now: sudo systemctl start yamori-backup", true, false})
 		} else {
-			add(finding{"Backup", last.Format("2006-01-02 15:04"), "The daily backup did not run, see: journalctl -u nazar-backup", time.Since(last) > 49*time.Hour, false})
+			add(finding{"Backup", last.Format("2006-01-02 15:04"), "The daily backup did not run, see: journalctl -u yamori-backup", time.Since(last) > 49*time.Hour, false})
 		}
 	}
 
-	if service("Agent", "nazar-agent.service", "See the reason with: journalctl -u nazar-agent") {
+	if service("Agent", "yamori-agent.service", "See the reason with: journalctl -u yamori-agent") {
 		c, err := m.agent()
 		var res *http.Response
 		if err == nil {
@@ -127,14 +127,14 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 		}
 		switch {
 		case errors.Is(err, client.ErrPin):
-			add(finding{"Connection", err.Error(), "The server has another key. If it was set up again, join again: nazar invite", true, false})
+			add(finding{"Connection", err.Error(), "The server has another key. If it was set up again, join again: yamori invite", true, false})
 		case err != nil:
 			add(finding{"Connection", err.Error(), "Check that the server runs and that port 8787 is open.", true, false})
 		default:
 			res.Body.Close()
 			add(finding{name: "Connection", detail: c.address})
-			if theirs := res.Header.Get("Nazar-Version"); theirs != build.Number {
-				add(finding{"Version", fmt.Sprintf(tr("the server has %s"), theirs), "Run: sudo nazar update", true, false})
+			if theirs := res.Header.Get("Yamori-Version"); theirs != build.Number {
+				add(finding{"Version", fmt.Sprintf(tr("the server has %s"), theirs), "Run: sudo yamori update", true, false})
 			}
 			if at, err := http.ParseTime(res.Header.Get("Date")); err == nil {
 				if off := time.Since(at).Abs(); off > 2*time.Minute {
@@ -149,7 +149,7 @@ func (m machine) examine(ctx context.Context) (out []finding) {
 		if err := c.Do(ctx, "GET", "/me", nil, nil); err != nil {
 			help := "Check that the server runs and that port 8787 is open."
 			if e := (*client.Error)(nil); errors.As(err, &e) {
-				help = "Sign in again with: nazar connect"
+				help = "Sign in again with: yamori connect"
 			}
 			add(finding{"Terminal", err.Error(), help, true, false})
 		} else {

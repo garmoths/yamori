@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"nazar/internal/logs"
-	"nazar/internal/parse"
+	"yamori/internal/logs"
+	"yamori/internal/parse"
 )
 
 const lookAgain = 30 * time.Second // how often patterns are checked for new files
@@ -38,7 +38,7 @@ func localSources(args []string) ([]logs.Source, error) {
 				if info, err := os.Stat(abs); err != nil {
 					return nil, err
 				} else if info.IsDir() {
-					return nil, fmt.Errorf("%s is a directory, name a pattern such as %s/*.log or use nazar scan", abs, abs)
+					return nil, fmt.Errorf("%s is a directory, name a pattern such as %s/*.log or use yamori scan", abs, abs)
 				}
 			}
 		}
@@ -46,7 +46,7 @@ func localSources(args []string) ([]logs.Source, error) {
 	}
 	if len(args) == 0 {
 		if out = logs.Find("/"); len(out) == 0 {
-			return nil, errors.New("found no logs in the usual places, name a file: nazar watch /path/to/access.log")
+			return nil, errors.New("found no logs in the usual places, name a file: yamori watch /path/to/access.log")
 		}
 	}
 	return out, nil

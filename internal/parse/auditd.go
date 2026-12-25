@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 var (

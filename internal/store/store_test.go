@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/query"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/query"
 )
 
 var (
@@ -228,7 +228,7 @@ func TestFilesArePrivate(t *testing.T) {
 func TestUpgradeFromEarlierVersion(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, "nazar.db"))
+	db, err := sql.Open("sqlite", filepath.Join(dir, "yamori.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,9 +18,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/query"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/query"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -171,7 +171,7 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("secret key: %w", err)
 	}
-	file := filepath.Join(dir, "nazar.db")
+	file := filepath.Join(dir, "yamori.db")
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600) // logs are sensitive: owner only
 	if err != nil {
 		return nil, err
@@ -285,7 +285,7 @@ func (s *Store) Save(ctx context.Context, evs []*event.Event, alerts []detect.Al
 		}
 		if !e.Time.Before(h.LastSeen) {
 			h.LastSeen = e.Time
-			if e.Source.Product != "nazar" { // events about a machine do not say what it runs
+			if e.Source.Product != "yamori" { // events about a machine do not say what it runs
 				h.Product = e.Source.Product
 			}
 		}

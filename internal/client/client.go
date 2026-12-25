@@ -1,4 +1,4 @@
-// Package client talks to a Nazar server from other machines.
+// Package client talks to a Yamori server from other machines.
 package client
 
 import (
@@ -24,10 +24,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nazar/internal/console"
-	"nazar/internal/selfcert"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/console"
+	"yamori/internal/selfcert"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 // Address checks and shortens the address of a server.
@@ -104,14 +104,14 @@ type Profile struct {
 
 func profilePath() (string, error) {
 	dir, err := os.UserConfigDir()
-	return filepath.Join(dir, "nazar", "server.json"), err
+	return filepath.Join(dir, "yamori", "server.json"), err
 }
 
-var ErrNotConnected = errors.New("not connected to a server yet, run: nazar connect https://your-server:8787")
+var ErrNotConnected = errors.New("not connected to a server yet, run: yamori connect https://your-server:8787")
 
-// Load reads the saved connection. NAZAR_URL, NAZAR_KEY and NAZAR_PIN take its place in scripts.
+// Load reads the saved connection. YAMORI_URL, YAMORI_KEY and YAMORI_PIN take its place in scripts.
 func Load() (p Profile, err error) {
-	if p = (Profile{os.Getenv("NAZAR_URL"), os.Getenv("NAZAR_KEY"), os.Getenv("NAZAR_PIN")}); p.URL != "" && p.Key != "" {
+	if p = (Profile{os.Getenv("YAMORI_URL"), os.Getenv("YAMORI_KEY"), os.Getenv("YAMORI_PIN")}); p.URL != "" && p.Key != "" {
 		p.URL, err = Address(p.URL)
 		return p, err
 	}
@@ -311,7 +311,7 @@ func (c *Client) follow(ctx context.Context) {
 	}
 }
 
-// The rest makes a Client the console.Board behind "nazar top".
+// The rest makes a Client the console.Board behind "yamori top".
 
 func (c *Client) Name() string {
 	u, err := url.Parse(c.URL)

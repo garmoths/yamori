@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
+	"yamori/internal/detect"
 )
 
 func start(t *testing.T, failures int) (*Webhook, chan string) {
@@ -54,7 +54,7 @@ func TestOneMessagePerBurst(t *testing.T) {
 	w.Add([]detect.Alert{low, high})
 	high.Count = 2
 	w.Add([]detect.Alert{high, {ID: "c", Level: "critical", Title: "Crit"}})
-	if s := recv(t, got); s != "Nazar: 2 new alerts\n[CRITICAL] Crit\n[HIGH] High" {
+	if s := recv(t, got); s != "Yamori: 2 new alerts\n[CRITICAL] Crit\n[HIGH] High" {
 		t.Errorf("message = %q", s)
 	}
 	w.Add([]detect.Alert{high}) // the same alert again

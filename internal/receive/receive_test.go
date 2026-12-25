@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/sigma"
-	"nazar/rules"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
+	"yamori/rules"
 )
 
 type sink struct {

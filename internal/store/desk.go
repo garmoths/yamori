@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"nazar/internal/query"
+	"yamori/internal/query"
 )
 
 // Activity is one entry in the history of an alert.

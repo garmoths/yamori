@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // Lists is an immutable set of indicators. A nil *Lists matches nothing.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // The index may only skip rules that would not have matched. Random rules and events with few

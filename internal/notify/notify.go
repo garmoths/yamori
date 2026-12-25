@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/build"
-	"nazar/internal/detect"
-	"nazar/internal/sigma"
+	"yamori/internal/build"
+	"yamori/internal/detect"
+	"yamori/internal/sigma"
 )
 
 const (

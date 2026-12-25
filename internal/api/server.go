@@ -15,14 +15,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/detect"
-	"nazar/internal/enrich"
-	"nazar/internal/event"
-	"nazar/internal/pipeline"
-	"nazar/internal/receive"
-	"nazar/internal/ruleset"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/detect"
+	"yamori/internal/enrich"
+	"yamori/internal/event"
+	"yamori/internal/pipeline"
+	"yamori/internal/receive"
+	"yamori/internal/ruleset"
+	"yamori/internal/store"
 )
 
 const (
@@ -42,7 +42,7 @@ type Config struct {
 	SetupCode      string // allows creating the first administrator
 	OnSetup        func() // runs once the first administrator exists
 	Pin            string // public key of a certificate that no browser knows, for agents to check
-	Downloads      string // directory with nazar programs for other systems
+	Downloads      string // directory with yamori programs for other systems
 	MaxBytes       int64  // size at which the oldest events are deleted, shown to administrators
 	Retention      time.Duration
 }
@@ -328,9 +328,9 @@ func (s *Server) trusted(ip netip.Addr) bool {
 
 func (s *Server) cookieName() string {
 	if s.cfg.SecureCookies {
-		return "__Host-nazar" // the browser enforces Secure, Path=/ and no Domain
+		return "__Host-yamori" // the browser enforces Secure, Path=/ and no Domain
 	}
-	return "nazar"
+	return "yamori"
 }
 
 func (s *Server) session(r *http.Request) (store.User, error) {
@@ -418,11 +418,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	return s.me(w, r, u)
 }
 
-// observeLogin feeds Nazar's own sign-ins to the detection pipeline.
+// observeLogin feeds Yamori's own sign-ins to the detection pipeline.
 func (s *Server) observeLogin(name, ip, outcome string) {
 	now := time.Now().UTC()
-	_, err := s.pipe.Submit([]*event.Event{{ID: event.NewID(), Time: now, Received: now, Host: "nazar",
-		Source: event.LogSource{Product: "nazar", Service: "auth"}, Message: "nazar login " + outcome,
+	_, err := s.pipe.Submit([]*event.Event{{ID: event.NewID(), Time: now, Received: now, Host: "yamori",
+		Source: event.LogSource{Product: "yamori", Service: "auth"}, Message: "yamori login " + outcome,
 		Fields: map[string]any{"action": "login", "outcome": outcome, "user": name, "src_ip": ip}}})
 	if err != nil {
 		slog.Warn("login event dropped", "err", err)

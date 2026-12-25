@@ -12,9 +12,9 @@ import (
 
 	"golang.org/x/term"
 
-	"nazar/internal/build"
-	"nazar/internal/detect"
-	"nazar/web"
+	"yamori/internal/build"
+	"yamori/internal/detect"
+	"yamori/web"
 )
 
 // Printer knows what the terminal can show.
@@ -25,7 +25,7 @@ type Printer struct {
 
 // NewPrinter looks at the environment: colours only on a terminal, Turkish if the system is.
 func NewPrinter(out *os.File) Printer {
-	lang := cmp.Or(os.Getenv("NAZAR_LANG"), os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG"))
+	lang := cmp.Or(os.Getenv("YAMORI_LANG"), os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG"))
 	return Printer{Color: term.IsTerminal(int(out.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb",
 		Turkish: strings.HasPrefix(strings.ToLower(lang), "tr")}
 }
@@ -35,7 +35,7 @@ func (p Printer) T(s string) string {
 	if p.Turkish {
 		s = cmp.Or(turkish[s], web.Turkish()[s], s)
 	}
-	return strings.ReplaceAll(s, "Nazar", build.Name)
+	return strings.ReplaceAll(s, "Yamori", build.Name)
 }
 
 // Clean makes text from logs safe to print. Attackers write some of it, and escape sequences
@@ -171,7 +171,7 @@ func Clock(t time.Time) string {
 	return t.Format("01-02 15:04")
 }
 
-// Alert is one line of "nazar watch" and "nazar alerts".
+// Alert is one line of "yamori watch" and "yamori alerts".
 func (p Printer) Alert(a detect.Alert, width int) string {
 	who, count := Who(a), ""
 	if a.Count > 1 {

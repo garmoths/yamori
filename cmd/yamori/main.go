@@ -1,4 +1,4 @@
-// Command nazar is a small SIEM: it collects logs, detects attacks and shows alerts.
+// Command yamori is a small SIEM: it collects logs, detects attacks and shows alerts.
 package main
 
 import (
@@ -16,15 +16,15 @@ import (
 
 	"golang.org/x/term"
 
-	"nazar/internal/auth"
-	"nazar/internal/enrich"
-	"nazar/internal/ruleset"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
-	"nazar/rules"
+	"yamori/internal/auth"
+	"yamori/internal/enrich"
+	"yamori/internal/ruleset"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
+	"yamori/rules"
 )
 
-const usage = `Usage: nazar <command> [flags]
+const usage = `Usage: yamori <command> [flags]
 
 Look for attacks on this machine, without a server:
   check          look at the last day of its logs
@@ -64,14 +64,14 @@ Administration:
   health         exit with 0 if a server answers, for container health checks
   version        print the version
 
-Run "nazar <command> -h" for flags.`
+Run "yamori <command> -h" for flags.`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		if errors.Is(err, errFound) {
 			os.Exit(3)
 		}
-		fmt.Fprintln(os.Stderr, "nazar:", err)
+		fmt.Fprintln(os.Stderr, "yamori:", err)
 		os.Exit(1)
 	}
 }
@@ -195,7 +195,7 @@ func tokenAdd(args []string) error {
 		return err
 	}
 	defer st.Close()
-	tok := auth.NewToken("nzr_")
+	tok := auth.NewToken("ymr_")
 	ctx := context.Background()
 	if err := errors.Join(st.AddToken(ctx, *name, auth.HashToken(tok)), st.Audit(ctx, "cli", "token.create", *name, "", "")); err != nil {
 		return err

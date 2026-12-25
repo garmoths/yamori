@@ -1,11 +1,11 @@
 #!/bin/sh
-# Connects this machine to a Nazar server. The server shows the full command:
+# Connects this machine to a Yamori server. The server shows the full command:
 #   curl ... https://siem.example.com:8787/install.sh | sudo sh -s -- URL CODE [PIN]
 # PIN is the public key of the server. With it, a certificate that no browser knows is still
 # checked, so nobody in between can hand out another program.
 set -eu
 
-fail() { echo "nazar: $1" >&2; exit 1; }
+fail() { echo "yamori: $1" >&2; exit 1; }
 
 # Everything is inside a function, so that a download that breaks off runs nothing.
 main() {
@@ -25,16 +25,16 @@ main() {
 	esac
 	if [ -n "$pin" ]; then set -- --insecure --pinnedpubkey "$pin"; else set --; fi
 
-	dir=${NAZAR_BIN_DIR:-/usr/local/bin}
+	dir=${YAMORI_BIN_DIR:-/usr/local/bin}
 	mkdir -p "$dir"
-	new=$dir/.nazar.new
+	new=$dir/.yamori.new
 	trap 'rm -f "$new"' EXIT
 	echo "Downloading the program from $url"
-	curl -fsS "$@" -H "Nazar-Code: $code" -o "$new" "$url/download/nazar-linux-$arch" ||
+	curl -fsS "$@" -H "Yamori-Code: $code" -o "$new" "$url/download/yamori-linux-$arch" ||
 		fail "the program could not be downloaded; the code may be used up or older than an hour"
 	chmod 755 "$new"
-	mv -f "$new" "$dir/nazar"
-	"$dir/nazar" join ${pin:+-pin "$pin"} "$url" "$code"
+	mv -f "$new" "$dir/yamori"
+	"$dir/yamori" join ${pin:+-pin "$pin"} "$url" "$code"
 }
 
 main "$@"

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/event"
-	"nazar/internal/ruleset"
+	"yamori/internal/event"
+	"yamori/internal/ruleset"
 )
 
 func TestPackEndpoints(t *testing.T) {

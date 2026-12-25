@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/evtx"
-	"nazar/internal/logs"
-	"nazar/internal/parse"
-	"nazar/internal/sigma"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/evtx"
+	"yamori/internal/logs"
+	"yamori/internal/parse"
+	"yamori/internal/sigma"
 )
 
 // scan checks files without a server, for example logs copied from a suspicious machine.

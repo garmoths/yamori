@@ -1,11 +1,11 @@
-// Package enrich adds what Nazar knows to an event before rules see it: which account is
+// Package enrich adds what Yamori knows to an event before rules see it: which account is
 // behind an audit record, and whether an address, domain or file hash is known to be bad.
 package enrich
 
 import (
 	"sync/atomic"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // Fields set by this package. A sender cannot set them itself.

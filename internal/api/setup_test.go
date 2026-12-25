@@ -8,10 +8,10 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"nazar/internal/detect"
-	"nazar/internal/pipeline"
-	"nazar/internal/ruleset"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/pipeline"
+	"yamori/internal/ruleset"
+	"yamori/internal/store"
 )
 
 func TestFirstSetup(t *testing.T) {
@@ -75,7 +75,7 @@ func TestMetrics(t *testing.T) {
 	e.attack("root")
 	w := httptest.NewRecorder()
 	e.srv.Metrics().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
-	if b := w.Body.String(); !strings.Contains(b, "\nnazar_events_stored_total 1\n") || !strings.Contains(b, "\nnazar_rules 1\n") {
+	if b := w.Body.String(); !strings.Contains(b, "\nyamori_events_stored_total 1\n") || !strings.Contains(b, "\nyamori_rules 1\n") {
 		t.Errorf("metrics:\n%s", b)
 	}
 	if code, b := e.as("admin").do("GET", "/metrics", ""); code == 200 {

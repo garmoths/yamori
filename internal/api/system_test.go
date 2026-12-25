@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/build"
-	"nazar/internal/store"
+	"yamori/internal/build"
+	"yamori/internal/store"
 )
 
 func TestStaticFiles(t *testing.T) {
@@ -63,7 +63,7 @@ func TestSystem(t *testing.T) {
 	e := setup(t)
 	tok, admin := e.token(), e.as("admin")
 	for sent, want := range map[string]string{"1.2.3": `"version":"1.2.3"`, "<script>": `"version":""`} {
-		if code, _ := e.as("").do("POST", "/api/v1/heartbeat", "", "Authorization", "Bearer "+tok, "Nazar-Version", sent); code != 204 {
+		if code, _ := e.as("").do("POST", "/api/v1/heartbeat", "", "Authorization", "Bearer "+tok, "Yamori-Version", sent); code != 204 {
 			t.Fatalf("heartbeat: %d", code)
 		}
 		if _, b := admin.do("GET", "/api/v1/tokens", ""); !strings.Contains(b, want) {
@@ -80,8 +80,8 @@ func TestSystem(t *testing.T) {
 		}
 	}
 	// A token may fetch the program for an update, a wrong one may not.
-	for tk, want := range map[string]int{tok: 404, "nzr_wrong": 401} {
-		if code, _ := e.as("").do("GET", "/download/nazar-windows-arm64", "", "Authorization", "Bearer "+tk); code != want {
+	for tk, want := range map[string]int{tok: 404, "ymr_wrong": 401} {
+		if code, _ := e.as("").do("GET", "/download/yamori-windows-arm64", "", "Authorization", "Bearer "+tk); code != want {
 			t.Errorf("download with %s: %d", tk, code)
 		}
 	}

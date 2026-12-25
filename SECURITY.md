@@ -1,8 +1,8 @@
 # Security
 
-Nazar reads logs that attackers write, and holds what they would like to know. Reports about weaknesses are welcome.
+Yamori reads logs that attackers write, and holds what they would like to know. Reports about weaknesses are welcome.
 
-**Reporting.** Please do not open a public issue. Describe the version (`nazar version`), what an attacker can do, and the steps that show it, through the private vulnerability report of the repository.
+**Reporting.** Please do not open a public issue. Describe the version (`yamori version`), what an attacker can do, and the steps that show it, through the private vulnerability report of the repository.
 
 **Supported version.** Only the latest one receives fixes. Until 1.0 there are no fixes for older versions.
 

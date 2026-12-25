@@ -1,4 +1,4 @@
-// Package ship follows log files or the systemd journal and delivers them to a Nazar server
+// Package ship follows log files or the systemd journal and delivers them to a Yamori server
 // or, without one, to a function.
 package ship
 
@@ -203,8 +203,8 @@ func (s *Shipper) post(ctx context.Context, body []byte) (time.Duration, error) 
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Token)
 	req.Header.Set("Content-Encoding", "gzip")
-	req.Header.Set("Nazar-Stream", s.stream)
-	req.Header.Set("Nazar-Offset", strconv.FormatInt(s.offset, 10))
+	req.Header.Set("Yamori-Stream", s.stream)
+	req.Header.Set("Yamori-Offset", strconv.FormatInt(s.offset, 10))
 	res, err := s.Client.Do(req)
 	if err != nil {
 		return 0, err

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"nazar/deploy"
-	"nazar/internal/auth"
-	"nazar/internal/store"
+	"yamori/deploy"
+	"yamori/internal/auth"
+	"yamori/internal/store"
 )
 
 const (
@@ -68,7 +68,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) error {
 	if !nameFormat.MatchString(in.Name) {
 		return fail(http.StatusBadRequest, "name must be 1-64 letters, digits, dots, dashes or underscores")
 	}
-	tok := auth.NewToken("nzr_")
+	tok := auth.NewToken("ymr_")
 	if err := s.guess(w, r, in.Code, func(hash string) error { return s.store.Join(r.Context(), hash, in.Name, auth.HashToken(tok)) }); err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func (s *Server) installScript(w http.ResponseWriter, _ *http.Request) {
 	w.Write(deploy.InstallScript)
 }
 
-var programFormat = regexp.MustCompile(`^nazar-(linux|darwin|windows)-(amd64|arm64)$`)
+var programFormat = regexp.MustCompile(`^yamori-(linux|darwin|windows)-(amd64|arm64)$`)
 
 // download hands out the program itself, so that machines need no internet access and always
 // get the version of their server. A code or a token is required because the file is large.
@@ -97,13 +97,13 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) error {
 	if !programFormat.MatchString(name) {
 		return store.ErrNotFound
 	}
-	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok { // "nazar update"
+	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok { // "yamori update"
 		if _, err := s.store.TokenName(r.Context(), auth.HashToken(tok)); errors.Is(err, store.ErrNotFound) {
 			return fail(http.StatusUnauthorized, "ingest token required")
 		} else if err != nil {
 			return err
 		}
-	} else if err := s.guess(w, r, r.Header.Get("Nazar-Code"), func(hash string) error { return s.store.Invited(r.Context(), hash) }); err != nil {
+	} else if err := s.guess(w, r, r.Header.Get("Yamori-Code"), func(hash string) error { return s.store.Invited(r.Context(), hash) }); err != nil {
 		return err
 	}
 	path := ""
@@ -111,13 +111,13 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) error {
 		path = filepath.Join(s.cfg.Downloads, name)
 	}
 	f, err := os.Open(path)
-	if err != nil && name == "nazar-"+runtime.GOOS+"-"+runtime.GOARCH {
+	if err != nil && name == "yamori-"+runtime.GOOS+"-"+runtime.GOARCH {
 		if path, err = os.Executable(); err == nil {
 			f, err = os.Open(path)
 		}
 	}
 	if err != nil {
-		return fail(http.StatusNotFound, "this server has no program for "+strings.TrimPrefix(name, "nazar-")+"; put it into the downloads directory")
+		return fail(http.StatusNotFound, "this server has no program for "+strings.TrimPrefix(name, "yamori-")+"; put it into the downloads directory")
 	}
 	defer f.Close()
 	if info, err := f.Stat(); err == nil { // lets the other side notice when the file breaks off

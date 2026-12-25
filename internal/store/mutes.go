@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nazar/internal/detect"
+	"yamori/internal/detect"
 )
 
 // Mute hides alerts of one rule, optionally only for one address, user or host. Every mute

@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"time"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // CloudTrail parses one AWS CloudTrail record. Files that AWS writes to S3 hold many records

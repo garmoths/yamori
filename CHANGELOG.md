@@ -1,5 +1,14 @@
 # Changes
 
+## 0.13.0 (2026-12-25)
+
+The program is now called Yamori, and it has a logo. A yamori (家守) is the small gecko that lives on Japanese houses; its name means "protector of the house". Up to 0.12.0 it was called Nazar.
+
+- The command is `yamori`. The services, the folders in `/etc` and `/var/lib`, the `YAMORI_` settings, the `yamori_` metrics and the headers follow
+- New tokens start with `ymr_`, new keys with `ymk_`
+- The gecko stands in the header, the footer, the browser tab and the embedded panel. On the sign-in page it climbs up from behind the name
+- **An installation of 0.12.0 or older does not become a Yamori by updating.** Nothing was published under the old name, so there is no migration: install again
+
 ## 0.12.0 (2026-12-25)
 
 Rule packs, and an installation that looks at the machine first.

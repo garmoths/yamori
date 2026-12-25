@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly Nazar backup
+Description=Nightly Yamori backup
 
 [Timer]
 OnCalendar=*-*-* 03:20

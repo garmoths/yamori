@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"nazar/internal/sigma"
-	"nazar/rules"
+	"yamori/internal/sigma"
+	"yamori/rules"
 )
 
 // The interface shows rule titles in Turkish, so a new rule needs a translation.

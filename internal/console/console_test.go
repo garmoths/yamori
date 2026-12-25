@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/build"
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
-	"nazar/rules"
-	"nazar/web"
+	"yamori/internal/build"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
+	"yamori/rules"
+	"yamori/web"
 )
 
 func TestClean(t *testing.T) {
@@ -73,7 +73,7 @@ func TestTurkish(t *testing.T) {
 	for _, l := range sigma.Levels {
 		check(strings.ToUpper(l[:1]) + l[1:])
 	}
-	if got := p.T("Brute Force Against Nazar"); got != build.Name+" girişinde şifre tahmini saldırısı" {
+	if got := p.T("Brute Force Against Yamori"); got != build.Name+" girişinde şifre tahmini saldırısı" {
 		t.Errorf("%q", got)
 	}
 	if got := strings.TrimSpace(p.Level("critical")); got != "KRİTİK" {

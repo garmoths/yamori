@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/parse"
-	"nazar/internal/sigma"
-	"nazar/rules"
+	"yamori/internal/detect"
+	"yamori/internal/parse"
+	"yamori/internal/sigma"
+	"yamori/rules"
 )
 
 // Each Windows rule must recognise its example. The simulate package makes sure that no rule

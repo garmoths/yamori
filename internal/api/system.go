@@ -7,10 +7,10 @@ import (
 	"runtime"
 	"time"
 
-	"nazar/internal/build"
-	"nazar/internal/disk"
-	"nazar/internal/event"
-	"nazar/internal/store"
+	"yamori/internal/build"
+	"yamori/internal/disk"
+	"yamori/internal/event"
+	"yamori/internal/store"
 )
 
 // system describes the server itself, so that an administrator sees trouble before logs are lost.
@@ -54,8 +54,8 @@ func (s *Server) WatchDisk(ctx context.Context, every time.Duration, space func(
 		low := err == nil && disk.Low(free, total)
 		if low && !reported {
 			now := time.Now().UTC()
-			if _, err := s.pipe.Submit([]*event.Event{{ID: event.NewID(), Time: now, Received: now, Host: "nazar", Message: "the disk of the Nazar server is almost full",
-				Source: event.LogSource{Product: "nazar", Service: "disk"}, Fields: map[string]any{"outcome": "low", "free_mb": int64(free >> 20)}}}); err != nil {
+			if _, err := s.pipe.Submit([]*event.Event{{ID: event.NewID(), Time: now, Received: now, Host: "yamori", Message: "the disk of the Yamori server is almost full",
+				Source: event.LogSource{Product: "yamori", Service: "disk"}, Fields: map[string]any{"outcome": "low", "free_mb": int64(free >> 20)}}}); err != nil {
 				slog.Warn("disk event dropped", "err", err)
 				low = false // tried again at the next tick
 			}

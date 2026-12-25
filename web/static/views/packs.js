@@ -58,7 +58,7 @@ export function packBar(user, changed) {
     const seen = s.areas.filter((a) => a.seen && a.name !== 'other').map((a) => t(AREAS[a.name]));
     bar.hidden = false;
     fill(bar, h('p', {}, h('strong', {}, t(PACKS[s.pack][0])), ` · ${count(total(s, s.pack))} ${t('rules')}`, seen.length > 0 && h('span', { class: 'dim' }, ` · ${t('Logs arrive from:')} ${seen.join(', ')}`),
-      s.pack !== 'basic' && s.download > 0 && h('span', { class: 'warn' }, ` · ${t('The community rules are not downloaded yet. Nazar tries again every hour.')}`)),
+      s.pack !== 'basic' && s.download > 0 && h('span', { class: 'warn' }, ` · ${t('The community rules are not downloaded yet. Yamori tries again every hour.')}`)),
     user.role === 'admin' && button(t('Change the pack'), { hotkey: 'p', onclick: async () => { try { choose(await api('/packs'), (next) => { draw(next); changed(); }); } catch (e) { toast(t('Not saved'), e.message); } } }));
   };
   api('/packs').then(draw, () => {}); // the list below reports the same trouble

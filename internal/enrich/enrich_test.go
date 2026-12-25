@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/event"
-	"nazar/internal/parse"
+	"yamori/internal/event"
+	"yamori/internal/parse"
 )
 
 func TestParseFeeds(t *testing.T) {

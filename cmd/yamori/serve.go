@@ -18,20 +18,20 @@ import (
 	"syscall"
 	"time"
 
-	"nazar/internal/api"
-	"nazar/internal/auth"
-	"nazar/internal/build"
-	"nazar/internal/detect"
-	"nazar/internal/disk"
-	"nazar/internal/event"
-	"nazar/internal/notify"
-	"nazar/internal/parse"
-	"nazar/internal/pipeline"
-	"nazar/internal/receive"
-	"nazar/internal/ruleset"
-	"nazar/internal/selfcert"
-	"nazar/internal/simulate"
-	"nazar/internal/store"
+	"yamori/internal/api"
+	"yamori/internal/auth"
+	"yamori/internal/build"
+	"yamori/internal/detect"
+	"yamori/internal/disk"
+	"yamori/internal/event"
+	"yamori/internal/notify"
+	"yamori/internal/parse"
+	"yamori/internal/pipeline"
+	"yamori/internal/receive"
+	"yamori/internal/ruleset"
+	"yamori/internal/selfcert"
+	"yamori/internal/simulate"
+	"yamori/internal/store"
 )
 
 type options struct {
@@ -61,7 +61,7 @@ func serve(args []string) error {
 	f.StringVar(&o.cert, "tls-cert", "", "TLS certificate file")
 	f.StringVar(&o.key, "tls-key", "", "TLS key file")
 	f.BoolVar(&o.ownCert, "tls-auto", false, "make a certificate; agents and terminals recognize it by its key, browsers warn once")
-	f.StringVar(&o.downloads, "downloads", "", "directory with programs for other systems, such as nazar-linux-arm64, for machines that join (default: downloads below -data)")
+	f.StringVar(&o.downloads, "downloads", "", "directory with programs for other systems, such as yamori-linux-arm64, for machines that join (default: downloads below -data)")
 	f.StringVar(&o.proxies, "trusted-proxies", "", "comma separated CIDRs whose X-Forwarded-For is trusted")
 	f.BoolVar(&o.secure, "secure-cookies", false, "set when a proxy terminates TLS")
 	f.StringVar(&o.webhookFile, "webhook-file", "", "file holding a Slack, Mattermost or Discord webhook address for new alerts")
@@ -141,7 +141,7 @@ func listenUntil(ctx context.Context, o options) error {
 		return err
 	} else if !has {
 		cfg.SetupCode = auth.SetupCode()
-		file := filepath.Join(o.data, setupFile) // for "nazar install", which runs as root
+		file := filepath.Join(o.data, setupFile) // for "yamori install", which runs as root
 		if err := os.WriteFile(file, []byte(cfg.SetupCode), 0o600); err != nil {
 			return err
 		}
@@ -333,7 +333,7 @@ func demo(args []string) error {
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "nazar-demo-")
+	dir, err := os.MkdirTemp("", "yamori-demo-")
 	if err != nil {
 		return err
 	}
@@ -342,7 +342,7 @@ func demo(args []string) error {
 	if err != nil {
 		return err
 	}
-	pw := os.Getenv("NAZAR_DEMO_PASSWORD")
+	pw := os.Getenv("YAMORI_DEMO_PASSWORD")
 	if pw == "" {
 		pw = auth.NewToken("")[:20]
 		fmt.Printf("Sign in as admin with password %s\n", pw)

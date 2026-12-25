@@ -6,9 +6,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/store"
 )
 
 const (

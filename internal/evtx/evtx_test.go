@@ -238,10 +238,10 @@ func TestTemplateLoop(t *testing.T) {
 	}
 }
 
-// FuzzRead must never crash or hang. NAZAR_EVTX may name a directory with real files to start from.
+// FuzzRead must never crash or hang. YAMORI_EVTX may name a directory with real files to start from.
 func FuzzRead(f *testing.F) {
 	f.Add(sample())
-	real, _ := filepath.Glob(filepath.Join(os.Getenv("NAZAR_EVTX"), "*.evtx"))
+	real, _ := filepath.Glob(filepath.Join(os.Getenv("YAMORI_EVTX"), "*.evtx"))
 	for _, p := range real[:min(len(real), 40)] {
 		if b, err := os.ReadFile(p); err == nil && len(b) < 200_000 {
 			f.Add(b)

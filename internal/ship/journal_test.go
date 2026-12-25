@@ -93,9 +93,9 @@ func TestJournalRepeatsLookTheSame(t *testing.T) {
 			return
 		}
 		b, _ := io.ReadAll(gz)
-		n, _ := strconv.Atoi(r.Header.Get("Nazar-Offset"))
+		n, _ := strconv.Atoi(r.Header.Get("Yamori-Offset"))
 		w.WriteHeader(http.StatusAccepted)
-		got <- request{r.Header.Get("Nazar-Stream"), n, string(b)}
+		got <- request{r.Header.Get("Yamori-Stream"), n, string(b)}
 	}))
 	defer srv.Close()
 	p := filepath.Join(t.TempDir(), "journal")

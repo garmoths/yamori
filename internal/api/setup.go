@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"nazar/internal/auth"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/store"
 )
 
 // setupState tells the browser whether the first administrator has to be created.

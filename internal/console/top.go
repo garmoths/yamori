@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/term"
 
-	"nazar/internal/build"
-	"nazar/internal/event"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/build"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 // Detail is one alert with the events behind it, oldest first.

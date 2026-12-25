@@ -19,10 +19,10 @@ import (
 
 	"golang.org/x/term"
 
-	"nazar/internal/client"
-	"nazar/internal/console"
-	"nazar/internal/event"
-	"nazar/internal/store"
+	"yamori/internal/client"
+	"yamori/internal/console"
+	"yamori/internal/event"
+	"yamori/internal/store"
 )
 
 func untilStopped() (context.Context, context.CancelFunc) {
@@ -71,7 +71,7 @@ func connect(args []string) error {
 		return err
 	}
 	if f.NArg() != 1 {
-		return errors.New("name the server: nazar connect https://siem.example.com:8787")
+		return errors.New("name the server: yamori connect https://siem.example.com:8787")
 	}
 	address, err := client.Address(f.Arg(0))
 	if err != nil {
@@ -142,7 +142,7 @@ func connect(args []string) error {
 	if err != nil {
 		return err
 	}
-	say("Connected to %s as %s. The key is in %s and can be deleted on the Connections page.\nTry: nazar top", c.Name(), console.Clean(me.Name), path)
+	say("Connected to %s as %s. The key is in %s and can be deleted on the Connections page.\nTry: yamori top", c.Name(), console.Clean(me.Name), path)
 	return nil
 }
 
@@ -331,7 +331,7 @@ func showAlert(args []string) error {
 		return err
 	}
 	if f.NArg() != 1 {
-		return errors.New("name the alert: nazar show 3fa9c1d2")
+		return errors.New("name the alert: yamori show 3fa9c1d2")
 	}
 	ctx, stop := untilStopped()
 	defer stop()
@@ -361,7 +361,7 @@ func closeAlerts(args []string) error {
 		return err
 	}
 	if f.NArg() == 0 {
-		return errors.New("name the alerts: nazar close 3fa9c1d2")
+		return errors.New("name the alerts: yamori close 3fa9c1d2")
 	}
 	ctx, stop := untilStopped()
 	defer stop()

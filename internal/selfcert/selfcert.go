@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"nazar/internal/build"
+	"yamori/internal/build"
 )
 
 const (
@@ -82,7 +82,7 @@ func create(dir, path string) ([]byte, error) {
 	return b, os.Rename(path+".tmp", path)
 }
 
-// Pin is the key in the form that curl and Nazar compare.
+// Pin is the key in the form that curl and Yamori compare.
 func (k *Keeper) Pin() (string, error) {
 	der, err := x509.MarshalPKIXPublicKey(&k.key.PublicKey)
 	return pin(der), err

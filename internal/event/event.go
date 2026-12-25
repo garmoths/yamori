@@ -1,4 +1,4 @@
-// Package event defines the normalized record that flows through Nazar.
+// Package event defines the normalized record that flows through Yamori.
 package event
 
 import (

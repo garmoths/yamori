@@ -14,9 +14,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"nazar/internal/detect"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 // ErrInvalid marks a rule the user has to correct.

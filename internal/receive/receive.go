@@ -17,8 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nazar/internal/event"
-	"nazar/internal/parse"
+	"yamori/internal/event"
+	"yamori/internal/parse"
 )
 
 const (
@@ -418,6 +418,6 @@ func (r *Receiver) deliver(batch []*event.Event) {
 
 func lostEvent(n int64) *event.Event {
 	now := time.Now().UTC()
-	return &event.Event{ID: event.NewID(), Time: now, Received: now, Host: "nazar", Message: strconv.FormatInt(n, 10) + " syslog messages were lost because they arrived faster than they could be stored",
-		Source: event.LogSource{Product: "nazar", Service: "syslog"}, Fields: map[string]any{"outcome": "lost", "count": n, "host": "nazar"}}
+	return &event.Event{ID: event.NewID(), Time: now, Received: now, Host: "yamori", Message: strconv.FormatInt(n, 10) + " syslog messages were lost because they arrived faster than they could be stored",
+		Source: event.LogSource{Product: "yamori", Service: "syslog"}, Fields: map[string]any{"outcome": "lost", "count": n, "host": "yamori"}}
 }

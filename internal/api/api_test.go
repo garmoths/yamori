@@ -21,11 +21,11 @@ import (
 	"testing/fstest"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/detect"
-	"nazar/internal/pipeline"
-	"nazar/internal/ruleset"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/detect"
+	"yamori/internal/pipeline"
+	"yamori/internal/ruleset"
+	"yamori/internal/store"
 )
 
 const testPassword = "a long test passphrase"
@@ -88,7 +88,7 @@ func (e *env) as(user string) *client {
 			e.t.Fatal(err)
 		}
 		at, _ := url.Parse(e.http.URL)
-		jar.SetCookies(at, []*http.Cookie{{Name: "nazar", Value: tok, Path: "/"}})
+		jar.SetCookies(at, []*http.Cookie{{Name: "yamori", Value: tok, Path: "/"}})
 	}
 	return c
 }
@@ -232,7 +232,7 @@ func TestIngestLimits(t *testing.T) {
 		want             int
 	}{
 		{"no token", "?format=json", "{}", nil, 401},
-		{"wrong token", "?format=json", "{}", []string{"Authorization", "Bearer nzr_x"}, 401},
+		{"wrong token", "?format=json", "{}", []string{"Authorization", "Bearer ymr_x"}, 401},
 		{"unknown format", "?format=xml", "{}", []string{"Authorization", tok}, 400},
 		{"gzip", "?format=json", gz(100), []string{"Authorization", tok, "Content-Encoding", "gzip"}, 202},
 		{"gzip bomb", "?format=json", gz(20 << 20), []string{"Authorization", tok, "Content-Encoding", "gzip"}, 413},
@@ -395,13 +395,13 @@ func TestBatchWithTooManyLinesIsRefusedEarly(t *testing.T) {
 	}
 }
 
-func TestAgentsCannotImpersonateNazar(t *testing.T) {
+func TestAgentsCannotImpersonateYamori(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	e.as("").do("POST", "/api/v1/ingest?format=json", `{"logsource":{"product":"Nazar","service":"auth"},"outcome":"failure","agent":"someone-else"}`, "Authorization", "Bearer "+e.token())
+	e.as("").do("POST", "/api/v1/ingest?format=json", `{"logsource":{"product":"Yamori","service":"auth"},"outcome":"failure","agent":"someone-else"}`, "Authorization", "Bearer "+e.token())
 	e.stored(1)
 	v := e.as("viewer")
-	if _, b := v.do("GET", "/api/v1/events?q=product:nazar", ""); !strings.Contains(b, `"events":[]`) {
+	if _, b := v.do("GET", "/api/v1/events?q=product:yamori", ""); !strings.Contains(b, `"events":[]`) {
 		t.Errorf("forged internal event was accepted: %s", b)
 	}
 	if _, b := v.do("GET", "/api/v1/events?q=agent:agent", ""); !strings.Contains(b, `"agent":"agent"`) {
@@ -445,7 +445,7 @@ func TestRepeatedBatchIsStoredOnce(t *testing.T) {
 	c, tok := e.as(""), "Bearer "+e.token()
 	stream := strings.Repeat("ab", 16)
 	post := func(tok, offset, body string) int {
-		code, _ := c.do("POST", "/api/v1/ingest?format=json", body, "Authorization", tok, "Nazar-Stream", stream, "Nazar-Offset", offset)
+		code, _ := c.do("POST", "/api/v1/ingest?format=json", body, "Authorization", tok, "Yamori-Stream", stream, "Yamori-Offset", offset)
 		return code
 	}
 	for range 2 {

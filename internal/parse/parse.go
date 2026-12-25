@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // MaxLine is the largest single record accepted, in bytes.
@@ -40,7 +40,7 @@ func Lookup(format string) (Func, bool) { f, ok := formats[format]; return f, ok
 func Raw(line, format string, err error, now time.Time) *event.Event {
 	msg := strings.ToValidUTF8(strings.TrimRight(line[:min(len(line), 8<<10)], "\r\n"), "\uFFFD")
 	return &event.Event{ID: event.NewID(), Time: now.UTC(), Received: now.UTC(), Message: msg,
-		Source: event.LogSource{Product: "nazar", Service: "unparsed"},
+		Source: event.LogSource{Product: "yamori", Service: "unparsed"},
 		Fields: map[string]any{"format": format, "parse_error": err.Error(), "length": int64(len(line))}}
 }
 

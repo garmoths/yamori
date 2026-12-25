@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	"nazar/internal/build"
+	"yamori/internal/build"
 )
 
 const totpStep = 30 // seconds, the only value every authenticator app supports

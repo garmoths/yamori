@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"nazar/internal/auth"
-	"nazar/internal/build"
-	"nazar/internal/logs"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/build"
+	"yamori/internal/logs"
+	"yamori/internal/store"
 )
 
 func TestUpdateAndDoctor(t *testing.T) {
@@ -28,17 +28,17 @@ func TestUpdateAndDoctor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddToken(ctx, "web1", auth.HashToken("nzr_t")); err != nil {
+	if err := st.AddToken(ctx, "web1", auth.HashToken("ymr_t")); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
 	if err := os.MkdirAll(filepath.Join(s.data, "downloads"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(s.data, "downloads/nazar-linux-"+runtime.GOARCH), "new")
+	write(t, filepath.Join(s.data, "downloads/yamori-linux-"+runtime.GOARCH), "new")
 
 	root := t.TempDir()
-	for p, text := range map[string]string{program: "old", tokenPath: "nzr_t\n", units + "nazar-agent.service": agentUnit(s.address, s.pin, []logs.Source{{Format: "journald"}}), "/var/log/auth.log": ""} {
+	for p, text := range map[string]string{program: "old", tokenPath: "ymr_t\n", units + "yamori-agent.service": agentUnit(s.address, s.pin, []logs.Source{{Format: "journald"}}), "/var/log/auth.log": ""} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -90,11 +90,11 @@ func TestUpdateAndDoctor(t *testing.T) {
 	if got := bad(); got != nil {
 		t.Errorf("a healthy agent has faults: %v", got)
 	}
-	write(t, filepath.Join(root, tokenPath), "nzr_wrong")
+	write(t, filepath.Join(root, tokenPath), "ymr_wrong")
 	if got := bad(); !slices.Equal(got, []string{"Connection"}) {
 		t.Errorf("wrong token: %v", got)
 	}
-	write(t, filepath.Join(root, units+"nazar.service"), "")
+	write(t, filepath.Join(root, units+"yamori.service"), "")
 	if got := bad(); !slices.Equal(got, []string{"Backup", "Connection"}) && !slices.Equal(got, []string{"Disk", "Backup", "Connection"}) {
 		t.Errorf("server without a backup: %v", got)
 	}
@@ -107,20 +107,20 @@ func TestAgentConfig(t *testing.T) {
 	root := t.TempDir()
 	m := machine{root: root}
 	for _, pin := range []string{"", "sha256//ab+/c="} {
-		for p, text := range map[string]string{tokenPath: "nzr_x\n", units + "nazar-agent.service": agentUnit("https://a.example:8787/100%", pin, []logs.Source{{Format: "nginx", Path: "/x -url"}})} {
+		for p, text := range map[string]string{tokenPath: "ymr_x\n", units + "yamori-agent.service": agentUnit("https://a.example:8787/100%", pin, []logs.Source{{Format: "nginx", Path: "/x -url"}})} {
 			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			write(t, filepath.Join(root, p), text)
 		}
-		if c, err := m.agent(); err != nil || c != (agentConfig{"https://a.example:8787/100%", pin, "nzr_x"}) {
+		if c, err := m.agent(); err != nil || c != (agentConfig{"https://a.example:8787/100%", pin, "ymr_x"}) {
 			t.Errorf("%+v %v", c, err)
 		}
 	}
 }
 
 func TestVersion(t *testing.T) {
-	if out, err := output(t, "version"); err != nil || !strings.HasPrefix(out, "nazar "+build.Number+" ") {
+	if out, err := output(t, "version"); err != nil || !strings.HasPrefix(out, "yamori "+build.Number+" ") {
 		t.Errorf("%q %v", out, err)
 	}
 	log, err := os.ReadFile("../../CHANGELOG.md")

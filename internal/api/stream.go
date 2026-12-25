@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/store"
 )
 
 const (

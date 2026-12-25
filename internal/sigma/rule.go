@@ -14,8 +14,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"nazar/internal/event"
 	"path/filepath"
+	"yamori/internal/event"
 )
 
 // Rule is a compiled detection.

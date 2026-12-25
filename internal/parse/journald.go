@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // Journald parses one entry of "journalctl -o json". Fields that start with an underscore

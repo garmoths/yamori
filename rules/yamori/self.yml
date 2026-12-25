@@ -1,11 +1,11 @@
-title: Nazar Login Failed
+title: Yamori Login Failed
 id: 63dde076-0233-50a8-8ca8-9f03cf534b72
-name: nazar_login_failed
+name: yamori_login_failed
 status: stable
 description: Building block for the correlation below.
 level: low
 logsource:
-  product: nazar
+  product: yamori
   service: auth
 detection:
   selection:
@@ -14,9 +14,9 @@ detection:
       - blocked
   condition: selection
 ---
-title: Brute Force Against Nazar
+title: Brute Force Against Yamori
 id: 43e3f36e-d5b2-5abb-a3f6-95927f0e0689
-name: nazar_bruteforce
+name: yamori_bruteforce
 status: stable
 description: Someone is guessing passwords for this system.
 level: high
@@ -26,7 +26,7 @@ tags:
 correlation:
   type: event_count
   rules:
-    - nazar_login_failed
+    - yamori_login_failed
   group-by:
     - src_ip
   timespan: 5m
@@ -35,12 +35,12 @@ correlation:
 ---
 title: Unparsed Log Line
 id: 335dd906-7299-5560-8a9b-bb073c6395de
-name: nazar_unparsed
+name: yamori_unparsed
 status: stable
 description: Building block for the correlation below.
 level: informational
 logsource:
-  product: nazar
+  product: yamori
   service: unparsed
 detection:
   selection:
@@ -49,7 +49,7 @@ detection:
 ---
 title: Many Unparsed Log Lines
 id: db06e2a6-c69f-596f-b273-a7d1d2fd40d2
-name: nazar_unparsed_burst
+name: yamori_unparsed_burst
 status: stable
 description: A log source changed its format or is being tampered with. Detection is blind to these lines.
 level: low
@@ -59,7 +59,7 @@ tags:
 correlation:
   type: event_count
   rules:
-    - nazar_unparsed
+    - yamori_unparsed
   group-by:
     - format
   timespan: 5m
@@ -68,7 +68,7 @@ correlation:
 ---
 title: Server Stopped Sending Logs
 id: 4e5e2435-4279-5135-bf02-59b52187b19d
-name: nazar_agent_silent
+name: yamori_agent_silent
 status: stable
 description: The log agent gives no sign of life. It may have been stopped on purpose to hide what happens next.
 level: high
@@ -76,7 +76,7 @@ tags:
   - attack.defense_evasion
   - attack.t1562.006
 logsource:
-  product: nazar
+  product: yamori
   service: agent
 detection:
   selection:
@@ -88,7 +88,7 @@ falsepositives:
 ---
 title: Syslog Messages Lost
 id: 362b0389-195b-5eda-9ba6-6e03aaf035d7
-name: nazar_syslog_lost
+name: yamori_syslog_lost
 status: stable
 description: Devices sent messages faster than they could be stored. Someone may be flooding the server to hide an attack.
 level: medium
@@ -96,21 +96,21 @@ tags:
   - attack.defense_evasion
   - attack.t1562.006
 logsource:
-  product: nazar
+  product: yamori
   service: syslog
 detection:
   selection:
     outcome: lost
   condition: selection
 ---
-title: Disk Of The Nazar Server Almost Full
+title: Disk Of The Yamori Server Almost Full
 id: 0d0c9f0e-52a6-5e0e-9b0e-6d1f3c1f7a11
-name: nazar_disk_low
+name: yamori_disk_low
 status: stable
 description: Once the disk is full, neither logs nor alerts can be stored. Make room, or lower -max-size.
 level: high
 logsource:
-  product: nazar
+  product: yamori
   service: disk
 detection:
   selection:

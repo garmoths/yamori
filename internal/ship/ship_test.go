@@ -42,8 +42,8 @@ func newServer(t *testing.T, status ...int) *fakeServer {
 			return
 		}
 		b, err := io.ReadAll(gz)
-		stream := r.Header.Get("Nazar-Stream")
-		start, _ := strconv.Atoi(r.Header.Get("Nazar-Offset"))
+		stream := r.Header.Get("Yamori-Stream")
+		start, _ := strconv.Atoi(r.Header.Get("Yamori-Offset"))
 		if known := f.at[stream]; err != nil || start > known {
 			t.Errorf("batch starts at %d, but only %d bytes are known: %v", start, known, err)
 		} else {

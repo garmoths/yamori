@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/store"
 )
 
 func certificate(t *testing.T, dir string) (cert, key string, pool *x509.CertPool) {
@@ -30,7 +30,7 @@ func certificate(t *testing.T, dir string) (cert, key string, pool *x509.CertPoo
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "nazar test"}, NotBefore: time.Now().Add(-time.Hour),
+	c := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "yamori test"}, NotBefore: time.Now().Add(-time.Hour),
 		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, IsCA: true, BasicConstraintsValid: true}
 	der, err := x509.CreateCertificate(rand.Reader, c, c, &k.PublicKey, k)
 	if err != nil {

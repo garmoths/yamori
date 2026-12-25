@@ -217,7 +217,7 @@ func (s *Store) AddFirstUser(ctx context.Context, name, hash string) error {
 // Backup writes a consistent copy of the database and its keys to a new directory. It is safe
 // while the server runs.
 func Backup(ctx context.Context, data, to string) error {
-	if _, err := os.Stat(filepath.Join(data, "nazar.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(data, "yamori.db")); err != nil {
 		return err
 	}
 	if err := os.Mkdir(to, 0o700); err != nil {
@@ -228,10 +228,10 @@ func Backup(ctx context.Context, data, to string) error {
 		return err
 	}
 	defer s.Close()
-	if _, err := s.w.ExecContext(ctx, `VACUUM INTO ?`, filepath.Join(to, "nazar.db")); err != nil {
+	if _, err := s.w.ExecContext(ctx, `VACUUM INTO ?`, filepath.Join(to, "yamori.db")); err != nil {
 		return err
 	}
-	if err := os.Chmod(filepath.Join(to, "nazar.db"), 0o600); err != nil {
+	if err := os.Chmod(filepath.Join(to, "yamori.db"), 0o600); err != nil {
 		return err
 	}
 	for _, name := range []string{"audit.key", "secret.key", "tls.key"} {

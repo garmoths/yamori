@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/incident"
-	"nazar/internal/query"
-	"nazar/internal/risk"
-	"nazar/internal/store"
+	"yamori/internal/incident"
+	"yamori/internal/query"
+	"yamori/internal/risk"
+	"yamori/internal/store"
 )
 
 const (

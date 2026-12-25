@@ -2,7 +2,7 @@ import { h, fill, api, toast, count, who } from './lib.js';
 import { t, lang, switchLanguage } from './i18n.js';
 import { NAME } from './brand.js';
 import { icon, field, dialog, loading } from './ui.js';
-import { word, poster, favicon } from './dots.js';
+import { word, gecko, poster } from './dots.js';
 import { pulse } from './charts.js';
 import { FIND, combo, pageKey, letters, local, jump, keymap, plain } from './keys.js';
 import { calm, counter, glide, swap, SOFT } from './motion.js';
@@ -41,9 +41,8 @@ async function flip(e) {
   } catch { /* the theme has changed either way */ }
 }
 theme(localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
-favicon();
 
-const brand = () => h('a', { class: 'brand', href: '#/overview', 'aria-label': NAME }, word());
+const brand = () => h('a', { class: 'brand', href: '#/overview', 'aria-label': NAME }, gecko(), word());
 const languageButton = () => h('button', { class: 'link', type: 'button', lang: lang === 'tr' ? 'en' : 'tr', onclick: switchLanguage }, lang === 'tr' ? 'English' : 'Türkçe');
 
 let board; // the lights behind the sign-in form
@@ -93,7 +92,7 @@ function login() {
 function setup() {
   const code = input({ class: 'field mono', autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX' }), name = input({ autocomplete: 'username', pattern: '[A-Za-z0-9._\\-]{1,64}' });
   const pw = input({ type: 'password', autocomplete: 'new-password', minlength: 12 }), msg = h('div', { role: 'alert' }), btn = h('button', { class: 'btn primary' }, h('span', {}, t('Create administrator')));
-  gate(t('Set up Nazar'), t('This server has no users yet. Create the first administrator.'), h('form', { onsubmit: async (e) => {
+  gate(t('Set up Yamori'), t('This server has no users yet. Create the first administrator.'), h('form', { onsubmit: async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     submitting(btn, true); fill(msg);
@@ -129,7 +128,7 @@ function start() {
   const dock = h('nav', { class: 'dock', 'aria-label': t('Menu') }, glide(h('div', {}, tops.map((a) => a.cloneNode(true))), 'dock'));
   shell = { main, sub, sections, nav, dock: dock.firstChild, badges, conn, events: counter(), flow: pulse(), version: h('span', { class: 'dim num' }) };
   fill(foot, h('div', { class: 'foot-in' }, h('div', { class: 'flow' }, shell.flow, h('p', { class: 'dim' }, shell.events, ' ', t('events in the last hour'))),
-    h('div', { class: 'foot-links' }, h('button', { class: 'link', type: 'button', onclick: help }, t('Shortcuts'), ' ', combo('?')), h('button', { class: 'link', type: 'button', onclick: flip }, t('Switch theme')), languageButton()), h('div', { class: 'foot-brand' }, word(), shell.version)));
+    h('div', { class: 'foot-links' }, h('button', { class: 'link', type: 'button', onclick: help }, t('Shortcuts'), ' ', combo('?')), h('button', { class: 'link', type: 'button', onclick: flip }, t('Switch theme')), languageButton()), h('div', { class: 'foot-brand' }, gecko(), word(), shell.version)));
   root.replaceChildren(h('a', { class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); main.focus(); } }, t('Skip to content')),
     h('header', { class: 'top' }, h('div', { class: 'top-in' }, brand(), mega, h('button', { class: 'find', type: 'button', 'aria-label': t('Go to'), onclick: menu }, icon('search'), h('span', {}, t('Go to')), combo(...FIND)), conn, me), sub),
     main, foot, dock);

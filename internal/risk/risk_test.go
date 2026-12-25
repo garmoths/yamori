@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/store"
 )
 
 var now = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)

@@ -6,8 +6,8 @@ import (
 
 	"golang.org/x/term"
 
-	"nazar/internal/client"
-	"nazar/internal/console"
+	"yamori/internal/client"
+	"yamori/internal/console"
 )
 
 // top shows the connected server, or the logs of this machine if there is none.
@@ -18,7 +18,7 @@ func top(args []string) error {
 		return err
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return errors.New("the full-screen view needs a terminal; in scripts use nazar watch or nazar alerts")
+		return errors.New("the full-screen view needs a terminal; in scripts use yamori watch or yamori alerts")
 	}
 	ctx, stop := untilStopped()
 	defer stop()

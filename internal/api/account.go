@@ -9,8 +9,8 @@ import (
 
 	"rsc.io/qr"
 
-	"nazar/internal/auth"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/store"
 )
 
 // confirm asks for the password again before a login setting changes, so that an open

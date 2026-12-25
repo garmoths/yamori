@@ -23,7 +23,7 @@ async function download(incident) {
     }));
     const { history: notes } = await api(`/incidents/${incident.id}`);
     const url = URL.createObjectURL(new Blob([report(incident, evidence, (at) => `${new Date(at).getFullYear()}-${stamp(at)}`, notes)], { type: 'text/markdown' }));
-    h('a', { href: url, download: `nazar-${incident.first_seen.slice(0, 10)}-${incident.id.slice(0, 8)}.md` }).click();
+    h('a', { href: url, download: `yamori-${incident.first_seen.slice(0, 10)}-${incident.id.slice(0, 8)}.md` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (e) { toast(t('Report not created'), e.message); }
 }

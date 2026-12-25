@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/parse"
-	"nazar/internal/sigma"
-	"nazar/internal/simulate"
-	"nazar/rules"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/parse"
+	"yamori/internal/sigma"
+	"yamori/internal/simulate"
+	"yamori/rules"
 )
 
 func detector(t testing.TB) *detect.Detector {
@@ -32,7 +32,7 @@ func event1(t testing.TB, l simulate.Line, now time.Time) *event.Event {
 }
 
 // Every bundled rule that can alert must fire on the simulated intrusion, unless it has an
-// example of its own, which the test in the rules package checks. The rules about Nazar itself
+// example of its own, which the test in the rules package checks. The rules about Yamori itself
 // and about threat lists need the server: see the api package. Those about web logins have a test
 // in the rules package.
 func TestAttackCoversEveryRule(t *testing.T) {
@@ -53,12 +53,12 @@ func TestAttackCoversEveryRule(t *testing.T) {
 		}
 		e := d.Engine()
 		for _, r := range e.Rules {
-			if r.LogSource.Product != "nazar" && r.Name != "threat_indicator" && !e.Silent(r.ID) && !fired[r.Title] && !example(r.ID) {
+			if r.LogSource.Product != "yamori" && r.Name != "threat_indicator" && !e.Silent(r.ID) && !fired[r.Title] && !example(r.ID) {
 				t.Errorf("seed %d: rule %q did not fire", seed, r.Title)
 			}
 		}
 		for _, c := range e.Correlations {
-			if c.Source != "nazar/self.yml" && c.Source != "web/login.yml" && !fired[c.Title] && !example(c.ID) {
+			if c.Source != "yamori/self.yml" && c.Source != "web/login.yml" && !fired[c.Title] && !example(c.ID) {
 				t.Errorf("seed %d: correlation %q did not fire", seed, c.Title)
 			}
 		}

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 func TestAddress(t *testing.T) {
@@ -38,7 +38,7 @@ func TestAllKeepsCritical(t *testing.T) {
 	}
 	low, critical := made("low", page, 0), made("critical", 2, 48*time.Hour)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer nzk_t" {
+		if r.Header.Get("Authorization") != "Bearer ymk_t" {
 			w.WriteHeader(401)
 			fmt.Fprint(w, `{"error":"bad \u001b[2J key"}`)
 			return
@@ -59,7 +59,7 @@ func TestAllKeepsCritical(t *testing.T) {
 	}))
 	defer srv.Close()
 	ctx := context.Background()
-	c := New(Profile{URL: srv.URL, Key: "nzk_t"})
+	c := New(Profile{URL: srv.URL, Key: "ymk_t"})
 	as, total, err := c.Alerts(ctx)
 	if err != nil || len(as) != page+2 || as[len(as)-1].Level != "critical" || total["low"] != 5000 {
 		t.Errorf("%d alerts, total %v, %v", len(as), total, err)
@@ -76,13 +76,13 @@ func TestProfile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
-	for _, v := range []string{"NAZAR_URL", "NAZAR_KEY", "NAZAR_PIN"} {
+	for _, v := range []string{"YAMORI_URL", "YAMORI_KEY", "YAMORI_PIN"} {
 		t.Setenv(v, "")
 	}
 	if _, err := Load(); err == nil {
 		t.Error("connected without connecting")
 	}
-	want := Profile{URL: "https://a.example", Key: "nzk_t", Pin: "sha256//x"}
+	want := Profile{URL: "https://a.example", Key: "ymk_t", Pin: "sha256//x"}
 	path, err := want.Save()
 	if err != nil {
 		t.Fatal(err)

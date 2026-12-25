@@ -20,10 +20,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 func rule(id, source, level, status string) string {
@@ -203,11 +203,11 @@ func TestReleaseIsPinned(t *testing.T) {
 }
 
 // The numbers in Community are shown before anything is downloaded. This compares them with
-// the release itself: NAZAR_SIGMA=/path/to/sigma_all_rules.zip go test ./internal/ruleset
+// the release itself: YAMORI_SIGMA=/path/to/sigma_all_rules.zip go test ./internal/ruleset
 func TestCommunityNumbers(t *testing.T) {
-	file := os.Getenv("NAZAR_SIGMA")
+	file := os.Getenv("YAMORI_SIGMA")
 	if file == "" {
-		t.Skip("NAZAR_SIGMA is not set")
+		t.Skip("YAMORI_SIGMA is not set")
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {

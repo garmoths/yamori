@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/sigma"
-	"nazar/rules"
+	"yamori/internal/detect"
+	"yamori/internal/sigma"
+	"yamori/rules"
 )
 
-// The bundled rules about Nazar itself need a running server, so they are tested here
+// The bundled rules about Yamori itself need a running server, so they are tested here
 // and not with the simulated intrusion.
-func TestNazarDetectsAttacksOnItself(t *testing.T) {
+func TestYamoriDetectsAttacksOnItself(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	engine, err := sigma.LoadFS(rules.Files)
@@ -32,13 +32,13 @@ func TestNazarDetectsAttacksOnItself(t *testing.T) {
 		e.as("").do("POST", "/api/v1/login", `{"name":"admin","password":"wrong wrong wrong"}`)
 	}
 	e.stored(4)
-	if fired("Brute Force Against Nazar") {
+	if fired("Brute Force Against Yamori") {
 		t.Error("alert below the threshold")
 	}
 	e.as("").do("POST", "/api/v1/login", `{"name":"admin","password":"wrong wrong wrong"}`)
 	e.stored(5)
-	if !fired("Brute Force Against Nazar") {
-		t.Error("password guessing against Nazar raised no alert")
+	if !fired("Brute Force Against Yamori") {
+		t.Error("password guessing against Yamori raised no alert")
 	}
 
 	tok := "Bearer " + e.token()
@@ -66,7 +66,7 @@ func TestSilentAgentIsReportedOnce(t *testing.T) {
 	}
 	e.pipe.SetDetector(detect.New(engine))
 	an, none, tok := e.as("analyst"), e.as(""), "Bearer "+e.token()
-	if code, _ := none.do("POST", "/api/v1/heartbeat", "", "Authorization", "Bearer nzr_wrong"); code != 401 {
+	if code, _ := none.do("POST", "/api/v1/heartbeat", "", "Authorization", "Bearer ymr_wrong"); code != 401 {
 		t.Errorf("wrong token: %d", code)
 	}
 	ctx, long := context.Background(), time.Now().Add(-time.Hour)

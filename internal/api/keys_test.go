@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/detect"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/detect"
+	"yamori/internal/store"
 )
 
 func (c *client) key(role string) string {
 	c.e.t.Helper()
 	code, b := c.do("POST", "/api/v1/keys", `{"name":"k","role":"`+role+`","days":1}`)
 	var out struct{ Key string }
-	if json.Unmarshal([]byte(b), &out); code != 201 || !strings.HasPrefix(out.Key, "nzk_") {
+	if json.Unmarshal([]byte(b), &out); code != 201 || !strings.HasPrefix(out.Key, "ymk_") {
 		c.e.t.Fatalf("create key: %d %s", code, b)
 	}
 	return out.Key
@@ -53,13 +53,13 @@ func TestKeyRights(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{"", "nzk_x", strings.TrimPrefix(keys["viewer"], "nzk_"), e.token()} {
+	for _, bad := range []string{"", "ymk_x", strings.TrimPrefix(keys["viewer"], "ymk_"), e.token()} {
 		if got := try(bad, "GET", "/api/v1/status", ""); got != 401 {
 			t.Errorf("key %q: %d", bad, got)
 		}
 	}
 	// A valid session does not help a request that also carries a wrong key.
-	if code, _ := e.as("admin").do("GET", "/api/v1/users", "", "Authorization", "Bearer nzk_x"); code != 401 {
+	if code, _ := e.as("admin").do("GET", "/api/v1/users", "", "Authorization", "Bearer ymk_x"); code != 401 {
 		t.Errorf("wrong key with a session: %d", code)
 	}
 	if got := try(keys["viewer"], "DELETE", "/api/v1/key", ""); got != 200 || try(keys["viewer"], "GET", "/api/v1/me", "") != 401 {
@@ -83,7 +83,7 @@ func TestKeyOwners(t *testing.T) {
 	mine, theirs := viewer.key("viewer"), admin.key("status")
 	list := func(c *client) (out struct{ Keys []store.Key }) {
 		_, b := c.do("GET", "/api/v1/keys", "")
-		if strings.Contains(b, "nzk_") || strings.Contains(b, auth.HashToken(mine)) {
+		if strings.Contains(b, "ymk_") || strings.Contains(b, auth.HashToken(mine)) {
 			t.Error("the list shows a secret")
 		}
 		json.Unmarshal([]byte(b), &out)
@@ -116,10 +116,10 @@ func TestKeyOwners(t *testing.T) {
 	if works(mine) {
 		t.Error("the key of a blocked user still works")
 	}
-	if err := e.store.AddKey(ctx, "old", auth.HashToken("nzk_old"), 3, "viewer", time.Now().Add(-time.Second)); err != nil {
+	if err := e.store.AddKey(ctx, "old", auth.HashToken("ymk_old"), 3, "viewer", time.Now().Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if works("nzk_old") {
+	if works("ymk_old") {
 		t.Error("an expired key works")
 	}
 }
@@ -260,13 +260,13 @@ func TestDownload(t *testing.T) {
 	var inv struct{ Code string }
 	json.Unmarshal([]byte(b), &inv)
 	get := func(name, code string) int {
-		n, _ := e.as("").do("GET", "/download/"+name, "", "Nazar-Code", code)
+		n, _ := e.as("").do("GET", "/download/"+name, "", "Yamori-Code", code)
 		return n
 	}
-	if n := get("nazar-linux-amd64", ""); n != 403 {
+	if n := get("yamori-linux-amd64", ""); n != 403 {
 		t.Errorf("without a code: %d", n)
 	}
-	for _, name := range []string{"nazar.db", "..%2f..%2fnazar.db", "nazar-linux-mips"} {
+	for _, name := range []string{"yamori.db", "..%2f..%2fyamori.db", "yamori-linux-mips"} {
 		if n := get(name, inv.Code); n != 404 {
 			t.Errorf("%s: %d", name, n)
 		}

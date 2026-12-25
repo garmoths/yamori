@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 func rule(t *testing.T, detection string) *Rule {

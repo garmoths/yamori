@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/client"
-	"nazar/internal/logs"
-	"nazar/internal/parse"
-	"nazar/internal/ship"
+	"yamori/internal/client"
+	"yamori/internal/logs"
+	"yamori/internal/parse"
+	"yamori/internal/ship"
 )
 
 func shipLogs(args []string) error {
@@ -26,11 +26,11 @@ func shipLogs(args []string) error {
 	server := f.String("url", "http://127.0.0.1:8787", "server address")
 	format := f.String("format", "", "format of files named without one (default: recognized by content): "+parse.Names)
 	pin := f.String("pin", "", "key of a server that made its own certificate, sha256//...")
-	tokenFile := f.String("token-file", "", "file holding the ingest token (default: NAZAR_TOKEN)")
+	tokenFile := f.String("token-file", "", "file holding the ingest token (default: YAMORI_TOKEN)")
 	stateDir := f.String("state", "ship-state", "directory that remembers positions")
 	journal := f.Bool("journal", false, "send the systemd journal, the same as naming \"journal\" as a file")
 	f.Usage = func() {
-		fmt.Fprintf(f.Output(), "Usage: nazar ship [flags] journal | file | format=file ...\n\nA file may be a pattern such as nginx=/var/log/nginx/*access.log, in quotes.\n\n")
+		fmt.Fprintf(f.Output(), "Usage: yamori ship [flags] journal | file | format=file ...\n\nA file may be a pattern such as nginx=/var/log/nginx/*access.log, in quotes.\n\n")
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {
@@ -42,7 +42,7 @@ func shipLogs(args []string) error {
 	if _, ok := parse.Lookup(*format); *format != "" && !ok {
 		return errors.New("unknown -format")
 	}
-	token := os.Getenv("NAZAR_TOKEN")
+	token := os.Getenv("YAMORI_TOKEN")
 	if *tokenFile != "" {
 		b, err := os.ReadFile(*tokenFile)
 		if err != nil {
@@ -51,7 +51,7 @@ func shipLogs(args []string) error {
 		token = string(b)
 	}
 	if token = strings.TrimSpace(token); token == "" {
-		return errors.New("set NAZAR_TOKEN or -token-file")
+		return errors.New("set YAMORI_TOKEN or -token-file")
 	}
 	sources, err := localSources(f.Args())
 	if err != nil && f.NArg() > 0 {

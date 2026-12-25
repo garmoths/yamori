@@ -13,7 +13,7 @@ const KINDS = {
   nginx: ['nginx web server', 'Access log in the usual combined format.', '-format nginx /var/log/nginx/access.log'],
   auditd: ['Linux auditing', 'Every program that is started, if auditd is set up.', '-format auditd /var/log/audit/audit.log'],
   syslog: ['syslog file', 'For systems without systemd.', '-format syslog /var/log/auth.log'],
-  cloudtrail: ['AWS CloudTrail', 'Events exported as one JSON object per line.', '-format cloudtrail /var/spool/nazar/cloudtrail.json'],
+  cloudtrail: ['AWS CloudTrail', 'Events exported as one JSON object per line.', '-format cloudtrail /var/spool/yamori/cloudtrail.json'],
   network: ['Firewall log file', 'Messages of network devices that another syslog server collects.', '-format network /var/log/firewall.log'],
   json: ['Own application', 'One JSON object per line, or send it over HTTP.', '-format json /var/log/app.json'],
 };
@@ -25,11 +25,11 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/nazar ship -url ${address} -token-file \${CREDENTIALS_DIRECTORY}/token -state /var/lib/nazar-agent ${args}
-LoadCredential=token:/etc/nazar/token
+ExecStart=/usr/local/bin/yamori ship -url ${address} -token-file \${CREDENTIALS_DIRECTORY}/token -state /var/lib/yamori-agent ${args}
+LoadCredential=token:/etc/yamori/token
 DynamicUser=yes
 ${args === '-journal' ? 'SupplementaryGroups=systemd-journal' : '# Log files belong to different users on different systems, so the agent may read any file but write none.\nAmbientCapabilities=CAP_DAC_READ_SEARCH\nCapabilityBoundingSet=CAP_DAC_READ_SEARCH'}
-StateDirectory=nazar-agent
+StateDirectory=yamori-agent
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes
@@ -77,9 +77,9 @@ function addSource(done) {
     const wait = h('p', { class: 'waiting', role: 'status' }, h('i', { class: 'dot dot-open' }), t('Waiting for the first log line'));
     fill(body, steps(1), h('p', {}, t('Run these on the machine. The token is shown only now.')),
       local && h('p', { class: 'warn' }, t('This address only works on this computer. Other machines need the https address of the server.')),
-      snippet(t('1. Store the token'), `sudo install -d -m 700 /etc/nazar\nsudo tee /etc/nazar/token >/dev/null <<'END'\n${token}\nEND\nsudo chmod 600 /etc/nazar/token`),
-      snippet(t('2. Create the service'), `sudo tee /etc/systemd/system/nazar-agent.service >/dev/null <<'END'\n${unit(address, args)}END`, t('Copy the nazar program to /usr/local/bin first.')),
-      snippet(t('3. Start it'), 'sudo systemctl daemon-reload\nsudo systemctl enable --now nazar-agent'),
+      snippet(t('1. Store the token'), `sudo install -d -m 700 /etc/yamori\nsudo tee /etc/yamori/token >/dev/null <<'END'\n${token}\nEND\nsudo chmod 600 /etc/yamori/token`),
+      snippet(t('2. Create the service'), `sudo tee /etc/systemd/system/yamori-agent.service >/dev/null <<'END'\n${unit(address, args)}END`, t('Copy the yamori program to /usr/local/bin first.')),
+      snippet(t('3. Start it'), 'sudo systemctl daemon-reload\nsudo systemctl enable --now yamori-agent'),
       kind === 'json' && snippet(t('Or send events yourself'), `curl -H "Authorization: Bearer $(cat token)" --data-binary @app.json "${address}/api/v1/ingest?format=json"`), wait,
       h('div', { class: 'actions' }, button(t('Done'), { onclick: () => box.close() })));
     timer = setInterval(async () => {
@@ -97,7 +97,7 @@ function addSource(done) {
 
 // Devices that cannot run the agent and send syslog over the network.
 function devices({ addresses, senders, lost }) {
-  if (!addresses.length) return [h('p', { class: 'pad' }, t('Firewalls, routers and switches cannot run the agent. Start the server with these options and point their syslog output at it:')), h('div', { class: 'pad' }, h('pre', { class: 'mono code' }, 'nazar serve … -syslog-addr 0.0.0.0:5514 -syslog-allow 10.0.5.0/24'))];
+  if (!addresses.length) return [h('p', { class: 'pad' }, t('Firewalls, routers and switches cannot run the agent. Start the server with these options and point their syslog output at it:')), h('div', { class: 'pad' }, h('pre', { class: 'mono code' }, 'yamori serve … -syslog-addr 0.0.0.0:5514 -syslog-allow 10.0.5.0/24'))];
   return [h('p', { class: 'pad dim' }, `${t('Listening on')} ${addresses.join(', ')}`), lost > 0 && h('p', { class: 'pad warn' }, `${count(lost)} ${t('messages were lost because they arrived too fast.')}`),
     senders.length ? table(['Address', 'Name', 'Status', 'Messages', 'Last log line'], senders.map((d) => h('tr', {}, h('td', { class: 'mono' }, d.address), h('td', { class: 'mono' }, d.host || '–'),
       h('td', {}, h('span', { class: 'state' }, h('i', { class: `dot bg-${d.allowed ? 'good' : 'critical'}` }), t(d.allowed ? 'Sending' : 'Refused, not in -syslog-allow'))), h('td', { class: 'num' }, count(d.messages)),
@@ -112,7 +112,7 @@ export function sources({ params }) {
       const live = tokens.filter((k) => !k.revoked), old = tokens.filter((k) => k.revoked);
       const state = (k) => (k.silent ? ['critical', 'Silent'] : k.heartbeat || k.last_event ? ['good', 'Sending'] : ['low', 'Not connected yet']);
       fill(box, live.length ? table(['Name', 'Status', 'Last log line', 'Last sign of life', 'Version', ''], live.map((k) => { const [color, text] = state(k); return h('tr', {}, h('td', {}, h('strong', { class: 'mono' }, k.name)), h('td', {}, h('span', { class: 'state' }, h('i', { class: `dot bg-${color}` }), t(text))),
-        h('td', { class: 'num' }, k.last_event ? h('a', { href: `#/search?${new URLSearchParams({ q: `agent:"${k.name}"` })}` }, ago(k.last_event)) : h('span', { class: 'dim' }, '–')), h('td', { class: 'num dim' }, k.heartbeat ? ago(k.heartbeat) : '–'), h('td', { class: 'num dim', title: k.version && k.version !== version ? t('Update it with: sudo nazar update') : null }, k.version || '–', k.version && k.version !== version && h('span', { class: 'tag' }, t('Update available'))),
+        h('td', { class: 'num' }, k.last_event ? h('a', { href: `#/search?${new URLSearchParams({ q: `agent:"${k.name}"` })}` }, ago(k.last_event)) : h('span', { class: 'dim' }, '–')), h('td', { class: 'num dim' }, k.heartbeat ? ago(k.heartbeat) : '–'), h('td', { class: 'num dim', title: k.version && k.version !== version ? t('Update it with: sudo yamori update') : null }, k.version || '–', k.version && k.version !== version && h('span', { class: 'tag' }, t('Update available'))),
         h('td', {}, button(t('Revoke'), { class: 'quiet', onclick: guard(async () => { if (await ask(`${t('Revoke')}: ${k.name}`, t('The machine can no longer send logs with this token.'), t('Revoke'))) { await api(`/tokens/${k.id}`, { method: 'DELETE' }); await load(); } }) }))); }))
         : empty(t('No machine sends logs yet.'), t('Adding one takes about two minutes.'), button(t('Add a log source'), { class: 'primary', onclick: () => addSource(load) })),
       old.length > 0 && h('p', { class: 'dim pad' }, `${t('Revoked')}: ${old.map((k) => k.name).join(', ')}`));
@@ -123,7 +123,7 @@ export function sources({ params }) {
   both();
   const timer = setInterval(both, 15000);
   if (params.get('add')) queueMicrotask(() => { history.replaceState(null, '', '#/sources'); addSource(load); });
-  return { el: [page(t('Log sources'), t('Machines and programs that send logs to Nazar.'), button(t('Add a log source'), { class: 'primary', hotkey: 'n', onclick: () => addSource(load) }, 'plus')), box, panel(t('Network devices'), null, net)], close: () => clearInterval(timer) };
+  return { el: [page(t('Log sources'), t('Machines and programs that send logs to Yamori.'), button(t('Add a log source'), { class: 'primary', hotkey: 'n', onclick: () => addSource(load) }, 'plus')), box, panel(t('Network devices'), null, net)], close: () => clearInterval(timer) };
 }
 
 const ROLES = { viewer: ['Viewer', 'sees everything, changes nothing'], analyst: ['Analyst', 'also works on alerts and mutes'], admin: ['Administrator', 'also manages rules, sources and users'] };
@@ -163,7 +163,7 @@ export function audit() {
     draw();
     fill(box, h('p', { class: `seal${a.intact ? '' : ' broken'}` }, icon(a.intact ? 'rules' : 'close'), a.intact ? `${count(a.verified)} ${t('entries verified. Nobody has changed or removed any.')}` : `${t('Tampering detected:')} ${a.problem}`), h('div', { class: 'filters' }, find), list);
   }, (e) => fill(box, problem(e)));
-  return { el: [page(t('Audit log'), t('Everything people did in Nazar. Each entry is sealed with the one before it.')), box] };
+  return { el: [page(t('Audit log'), t('Everything people did in Yamori. Each entry is sealed with the one before it.')), box] };
 }
 
 const secret = (props) => h('input', { class: 'field', type: 'password', required: true, ...props });

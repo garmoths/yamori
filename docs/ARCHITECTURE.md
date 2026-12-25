@@ -40,13 +40,13 @@
 
 **Audit records are joined while they arrive.** Linux writes one command as several records, and only one of them names the account. The last 8,192 calls are remembered and their account, program and process are added to the other records of the same call.
 
-**The journal is read with a cursor.** `nazar ship -journal` runs `journalctl` and stores its cursor with the position, so entries written while the agent was stopped are sent when it returns.
+**The journal is read with a cursor.** `yamori ship -journal` runs `journalctl` and stores its cursor with the position, so entries written while the agent was stopped are sent when it returns.
 
 **Syslog is accepted, but not trusted.** Network devices cannot run an agent, and syslog has neither a sign-in nor confirmations. Only named networks may send, and every event carries the address it came from. Over TCP a full queue makes the sender wait. Over UDP that is impossible, so messages that must be dropped are counted and raise an alert.
 
 **The first administrator needs a setup code.** It is printed on the server's console. Without it, whoever finds a fresh server first would own it.
 
-**One engine, with or without a server.** `nazar check`, `watch` and `top` run the same parsers, rules and correlations in memory. Nothing is installed or stored, which makes a first look at a suspicious machine cheap. A big file is entered by binary search near the wanted time instead of being read from the start.
+**One engine, with or without a server.** `yamori check`, `watch` and `top` run the same parsers, rules and correlations in memory. Nothing is installed or stored, which makes a first look at a suspicious machine cheap. A big file is entered by binary search near the wanted time instead of being read from the start.
 
 **The server's key is the trust anchor.** Most small servers have no domain, so `-tls-auto` creates a certificate. Turning off verification would be the easy way out. Instead, agents, the terminal and the installation command compare the public key with a pinned one. The certificate is renewed by itself and the key stays, so pins remain valid. A damaged key file stops the start, because silently creating another key would lock out every agent.
 
@@ -60,7 +60,7 @@
 
 **The disk has a budget.** Time alone does not limit storage, because a noisy day can bring more than a quiet month. Every minute the space in use is compared with `-max-size`, and the oldest events go first. The file itself does not shrink, since SQLite uses freed pages again and a rewrite would need twice the space. If something else fills the disk, an alert comes at 5 % free, while it can still be stored.
 
-**Updates are pulled, never pushed.** A server that could replace the program on every machine would be the best target in the network. An administrator starts `nazar update` on the machine itself. It takes the program over the pinned connection, starts it once, keeps the old one until the service runs, and otherwise restores it.
+**Updates are pulled, never pushed.** A server that could replace the program on every machine would be the best target in the network. An administrator starts `yamori update` on the machine itself. It takes the program over the pinned connection, starts it once, keeps the old one until the service runs, and otherwise restores it.
 
 **The agent steps back.** Its service has the lowest priority for processor and disk and a hard memory limit, so a fault in it cannot slow down the machine it protects.
 
@@ -74,7 +74,7 @@
 
 **Every colour has one job.** Warm colours (red, orange, yellow) mean danger. Blue, which lies opposite of them on the colour wheel, means "you can act here" or "this is chosen", and the greys carry a trace of it, so one critical alert stands out on a full page. Green means fine. The steps were computed in OKLCH, separately for the light and the dark theme: text has a contrast of at least 4.5 to its ground, and the severities stay apart for red-green blind readers. No meaning rests on colour alone: severity also has rising bars and a word. **A key belongs to a control.** A button names its own shortcut with `hot('n')` (`web/static/keys.js`), and the key presses the button that is on screen. So a shortcut cannot do what the page does not offer, rights included. The logo is drawn as dots (`web/static/dots.js`); movement uses the browser's own view transitions and animations (`web/static/motion.js`) and stops when the system asks for less motion.
 
-**The name is data.** `build.Name` is written into the pages by the server and read by `web/static/brand.js`. The logo is drawn from its letters. No Turkish text puts an ending on the name, because endings depend on its vowels, and a test keeps it that way. The command, the service and the settings are called `nazar` and stay so until they are renamed on purpose, since installed machines depend on them.
+**The name is data.** `build.Name` is written into the pages by the server and read by `web/static/brand.js`. The lettering is drawn from its letters. The gecko is one drawing, `web/static/mark.svg`, which is the icon in the browser tab and is reused by reference everywhere else. No Turkish text puts an ending on the name, because endings depend on its vowels, and a test keeps it that way. The command, the service and the settings are called `yamori` and stay so until they are renamed on purpose, since installed machines depend on them.
 
 ## Threat model
 
@@ -100,29 +100,29 @@
 | Stolen session | Changing the password or two-step login asks for the password again and ends all other sessions |
 | CSRF | `SameSite=Strict` cookies and Go's cross-origin check |
 | Stolen database | Session and ingest tokens are stored as hashes. Authenticator secrets and the webhook address are encrypted with a key kept outside the database. The address is never shown again, only its host |
-| Compromised agent | A token can only write. Events carry the name of the token that sent them and cannot claim to come from Nazar |
+| Compromised agent | A token can only write. Events carry the name of the token that sent them and cannot claim to come from Yamori |
 | Someone between the machine and the server during installation | The command pins the server's public key for the script and the program. Tested with a wrong key |
 | Leaked installation command | The code ends after an hour and after the named number of machines. It only allows sending logs. Wrong codes are limited per address |
 | Leaked API key | Never administers, can expire, is listed and deleted on the Connections page, stored as a hash |
-| Nazar framed by a hostile site (clickjacking) | Framing is refused except for the widget on named sites, and the widget has no actions |
+| Yamori framed by a hostile site (clickjacking) | Framing is refused except for the widget on named sites, and the widget has no actions |
 | Escape sequences in logs that manipulate the terminal | Removed, see above. Tested |
-| Edited audit log | HMAC chain. `nazar audit verify` reports the first broken entry |
+| Edited audit log | HMAC chain. `yamori audit verify` reports the first broken entry |
 | Credentials sent in clear text | Server and agent refuse to use the network without TLS |
 
 ## Known limits
 
 - "Stored" means handed to the operating system. SQLite runs with `synchronous=NORMAL`, so a power failure, unlike a process crash, can lose the most recent transactions.
-- Repeats are only recognized for senders that give a position, as `nazar ship` does. Other clients that retry can create duplicates.
+- Repeats are only recognized for senders that give a position, as `yamori ship` does. Other clients that retry can create duplicates.
 - Correlation windows live in memory and start empty after a restart or a rule reload.
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
 - Syslog lines without a time zone are read in the server's time zone.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing. The mapping of Windows event logs to rule categories is built in.
 - 9 of 278 public attack recordings raise no alert of medium severity or higher, even with the community rules.
 - Windows rules were measured on lab recordings and on two ordinary test machines. Their false alarm rate on busy servers and domain controllers is unknown.
-- Event descriptions are not in `.evtx` files, so Nazar shows the fields instead of the sentence that Windows displays.
+- Event descriptions are not in `.evtx` files, so Yamori shows the fields instead of the sentence that Windows displays.
 - Records of one auditd event are joined only when the `SYSCALL` record arrives first, as auditd writes it, and within the last 8,192 calls.
-- `nazar ship -journal` was tested with an imitated `journalctl`. The systemd units, `nazar install` and the container image have not been run on a real system. The installation script and the steps around it were tested with an imitated one.
-- The first `nazar connect` to a server with its own certificate shows the key and asks. Whoever confirms without comparing it is not protected against someone in between.
+- `yamori ship -journal` was tested with an imitated `journalctl`. The systemd units, `yamori install` and the container image have not been run on a real system. The installation script and the steps around it were tested with an imitated one.
+- The first `yamori connect` to a server with its own certificate shows the key and asks. Whoever confirms without comparing it is not protected against someone in between.
 - The paths of hosting panels (Plesk, cPanel) and of Caddy come from their documentation and were not tried on such systems.
 - A web log does not say whether a login worked, so guessing against a login page is counted by requests. An office behind one address can cause a false alarm.
 - A journald entry without a known program is believed, because journald cannot always look up processes that end quickly.
@@ -130,7 +130,7 @@
 - The journald, auditd and CloudTrail parsers were tested with samples written from their documentation, not with logs from production systems.
 - TOTP does not stop a phishing page that relays the code at once. Passkeys would.
 - Syslog senders are identified only by address. UDP addresses can be forged, and an allowed device can claim any host name. Use TLS or a separate management network.
-- UDP messages that the operating system drops before Nazar reads them are not counted.
+- UDP messages that the operating system drops before Yamori reads them are not counted.
 - The firewall parsers were tested with samples written from memory of the vendors' formats, not with real devices.
 - A firewall names machines by address only, so a scan that starts from a server under attack appears as a separate incident.
 - One server only. There is no clustering.

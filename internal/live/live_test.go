@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/sigma"
-	"nazar/rules"
+	"yamori/internal/detect"
+	"yamori/internal/sigma"
+	"yamori/rules"
 )
 
 func TestMonitor(t *testing.T) {

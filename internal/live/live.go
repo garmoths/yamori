@@ -10,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"nazar/internal/console"
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/parse"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/console"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/parse"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 const (
@@ -108,7 +108,7 @@ func (m *Monitor) Lines() (all, unread int) {
 	return m.lines, m.unread
 }
 
-// The rest makes a Monitor the console.Board behind "nazar top".
+// The rest makes a Monitor the console.Board behind "yamori top".
 
 func (m *Monitor) Name() string             { return m.Host }
 func (m *Monitor) Changed() <-chan struct{} { return m.changed }

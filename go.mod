@@ -1,4 +1,4 @@
-module nazar
+module yamori
 
 go 1.27.5
 

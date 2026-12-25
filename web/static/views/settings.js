@@ -7,7 +7,7 @@ function editList(name, done) {
   const title = h('input', { class: 'field', required: true, value: name, readonly: Boolean(name), pattern: '[A-Za-z0-9._\\-]{1,64}', placeholder: 'feodo' }), msg = h('div');
   const text = h('textarea', { class: 'field mono', rows: 9, required: true, spellcheck: false, placeholder: '203.0.113.0/24\nbad.example.com\nhxxp://evil[.]example/x' });
   const file = h('input', { type: 'file', accept: '.txt,.csv,.netset,.ipset,text/plain,text/csv', class: 'sr', onchange: async () => { if (file.files[0]) text.value = await file.files[0].text(); } });
-  const cron = `curl -fsS https://example.com/feed.txt | nazar threat import -data /var/lib/nazar -name ${name || 'feed'}`;
+  const cron = `curl -fsS https://example.com/feed.txt | yamori threat import -data /var/lib/yamori -name ${name || 'feed'}`;
   const box = dialog(name ? `${t('Replace list')}: ${name}` : t('Add a threat list'), h('form', { class: 'form', onsubmit: async (e) => {
     e.preventDefault();
     try {
@@ -17,7 +17,7 @@ function editList(name, done) {
     } catch (x) { fill(msg, problem(x)); }
   } }, field(t('Name'), title), field(t('Addresses, networks, domains or file hashes'), text, t('One per line, CSV or a hosts file. Private networks are skipped.')),
     h('div', {}, h('label', { class: 'btn' }, icon('sources'), t('Choose a file'), file)), msg,
-    h('details', {}, h('summary', {}, t('Update it every day')), h('p', { class: 'dim' }, t('Run this on the server from a cron job. Nazar uses the new list within a minute.')), h('div', { class: 'snippet' }, h('header', {}, h('span'), copyButton(cron)), h('pre', { class: 'mono' }, cron))),
+    h('details', {}, h('summary', {}, t('Update it every day')), h('p', { class: 'dim' }, t('Run this on the server from a cron job. Yamori uses the new list within a minute.')), h('div', { class: 'snippet' }, h('header', {}, h('span'), copyButton(cron)), h('pre', { class: 'mono' }, cron))),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary' }, t(name ? 'Replace' : 'Add list')))), { wide: true });
   (name ? text : title).focus();
 }
@@ -66,7 +66,7 @@ function system(s) {
     s.disk_total > 0 && row('Disk', `${size(s.disk_free)} ${t('free')}`, s.disk_low ? t('Almost full. Make room, or no more logs can be stored.') : `${t('of')} ${size(s.disk_total)}`, s.disk_low),
     row('Events in 24 hours', count(s.events_24h), s.refused > 0 && `${count(s.refused)} ${t('were sent again because the server was busy')}`),
     s.failed > 0 && row('Not stored', count(s.failed), t('These events could not be written. The reason is in the log of the server.'), true),
-    row('Last backup', s.backup ? ago(s.backup) : t('never'), old && t('Copy the data to another disk with: nazar backup'), old));
+    row('Last backup', s.backup ? ago(s.backup) : t('never'), old && t('Copy the data to another disk with: yamori backup'), old));
 }
 
 export function settings({ user }) {

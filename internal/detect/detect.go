@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nazar/internal/event"
-	"nazar/internal/sigma"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
 )
 
 const (

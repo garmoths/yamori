@@ -3,13 +3,13 @@
 import { h, fill, count, ago } from './lib.js';
 import { t } from './i18n.js';
 import { NAME } from './brand.js';
-import { word } from './dots.js';
+import { word, gecko } from './dots.js';
 
 const hash = new URLSearchParams(location.hash.slice(1)), box = document.getElementById('widget');
 document.documentElement.dataset.theme = hash.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
 const STATES = { ok: 'No urgent alerts', warning: 'Needs a look', critical: 'Act now' };
-const head = (state, text) => h('header', {}, h('a', { class: 'mark', href: '/', target: '_blank', rel: 'noopener', 'aria-label': NAME }, word()), h('span', { class: state }, text));
+const head = (state, text) => h('header', {}, h('a', { class: 'mark', href: '/', target: '_blank', rel: 'noopener', 'aria-label': NAME }, gecko(), word()), h('span', { class: state }, text));
 
 async function load() {
   try {

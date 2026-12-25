@@ -15,8 +15,8 @@ import (
 	"strings"
 	"sync"
 
-	"nazar/internal/build"
-	"nazar/web"
+	"yamori/internal/build"
+	"yamori/web"
 )
 
 // asset is one file of the interface, compressed once instead of for every visitor.

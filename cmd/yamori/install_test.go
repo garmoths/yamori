@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/client"
-	"nazar/internal/logs"
-	"nazar/internal/ruleset"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/client"
+	"yamori/internal/logs"
+	"yamori/internal/ruleset"
+	"yamori/internal/store"
 )
 
 type running struct {
@@ -29,7 +29,7 @@ type running struct {
 	stop               func()
 }
 
-// server runs "nazar serve -tls-auto" until the test ends.
+// server runs "yamori serve -tls-auto" until the test ends.
 func server(t *testing.T) running {
 	t.Helper()
 	data := t.TempDir()
@@ -105,15 +105,15 @@ func TestInstallJoinAndUninstall(t *testing.T) {
 	if err := m.join(ctx, s.address, s.pin, inv, "web1", nil); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"systemctl daemon-reload", "systemctl enable nazar-agent.service", "systemctl restart nazar-agent.service", "systemctl is-active --quiet nazar-agent.service"}; !slices.Equal(calls, want) {
+	if want := []string{"systemctl daemon-reload", "systemctl enable yamori-agent.service", "systemctl restart yamori-agent.service", "systemctl is-active --quiet yamori-agent.service"}; !slices.Equal(calls, want) {
 		t.Errorf("%q", calls)
 	}
 	read := func(p string) string { b, _ := os.ReadFile(filepath.Join(root, p)); return string(b) }
 	token := strings.TrimSpace(read(tokenPath))
-	if info, err := os.Stat(filepath.Join(root, tokenPath)); err != nil || info.Mode().Perm() != 0o600 || !strings.HasPrefix(token, "nzr_") {
+	if info, err := os.Stat(filepath.Join(root, tokenPath)); err != nil || info.Mode().Perm() != 0o600 || !strings.HasPrefix(token, "ymr_") {
 		t.Errorf("token file: %v", err)
 	}
-	if u := read(units + "nazar-agent.service"); !strings.Contains(u, `"nginx=/var/log/nginx/*access*log"`) || strings.Contains(u, token) || !strings.Contains(u, s.pin) {
+	if u := read(units + "yamori-agent.service"); !strings.Contains(u, `"nginx=/var/log/nginx/*access*log"`) || strings.Contains(u, token) || !strings.Contains(u, s.pin) {
 		t.Errorf("unit: %s", u)
 	}
 	if read(program) != "program" {
@@ -144,18 +144,18 @@ func TestInstallJoinAndUninstall(t *testing.T) {
 	}
 
 	// A unit that the administrator changed is kept.
-	write(t, filepath.Join(root, units+"nazar.service"), "mine")
-	if err := m.unit("nazar.service", "ours"); err != nil || read(units+"nazar.service") != "mine" {
+	write(t, filepath.Join(root, units+"yamori.service"), "mine")
+	if err := m.unit("yamori.service", "ours"); err != nil || read(units+"yamori.service") != "mine" {
 		t.Errorf("%v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, serverData), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(root, serverData, "nazar.db"), "data")
+	write(t, filepath.Join(root, serverData, "yamori.db"), "data")
 	if err := m.uninstall(); err != nil {
 		t.Fatal(err)
 	}
-	if read(program)+read(tokenPath)+read(units+"nazar.service") != "" || read(serverData+"/nazar.db") != "data" {
+	if read(program)+read(tokenPath)+read(units+"yamori.service") != "" || read(serverData+"/yamori.db") != "data" {
 		t.Error("uninstall left the program or deleted data")
 	}
 }
@@ -188,12 +188,12 @@ func TestInstallScript(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(s.data, "downloads"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(s.data, "downloads/nazar-linux-amd64"), "#!/bin/sh\necho \"called: $*\"\n")
+	write(t, filepath.Join(s.data, "downloads/yamori-linux-amd64"), "#!/bin/sh\necho \"called: $*\"\n")
 	run := func(pin, code string) (string, error) {
 		// The command as the interface shows it, without sudo.
 		line := strings.Replace(joinCommand(s.address, code, pin), "| sudo ", "| ", 1)
 		cmd := exec.Command("/bin/sh", "-c", "set -o pipefail 2>/dev/null; "+line)
-		cmd.Env = []string{"PATH=" + bin + ":" + filepath.Dir(curl) + ":/usr/bin:/bin", "NAZAR_BIN_DIR=" + out}
+		cmd.Env = []string{"PATH=" + bin + ":" + filepath.Dir(curl) + ":/usr/bin:/bin", "YAMORI_BIN_DIR=" + out}
 		b, err := cmd.CombinedOutput()
 		return string(b), err
 	}
@@ -204,7 +204,7 @@ func TestInstallScript(t *testing.T) {
 	if got, err := run(s.pin, code); err != nil || !strings.Contains(got, "called: join -pin "+s.pin+" "+s.address+" "+code) {
 		t.Errorf("%v: %s", err, got)
 	}
-	os.Remove(filepath.Join(out, "nazar"))
+	os.Remove(filepath.Join(out, "yamori"))
 	if got, _ := run(s.pin, "WRONG"); !strings.Contains(got, "could not be downloaded") || strings.Contains(got, "called") {
 		t.Errorf("wrong code: %s", got)
 	}
@@ -225,7 +225,7 @@ func TestJoinHereAndTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(st.AddUser(ctx, "ann", auth.HashPassword("a long test passphrase"), "analyst"), st.AddKey(ctx, "term", auth.HashToken("nzk_t"), 1, "analyst", time.Time{})); err != nil {
+	if err := errors.Join(st.AddUser(ctx, "ann", auth.HashPassword("a long test passphrase"), "analyst"), st.AddKey(ctx, "term", auth.HashToken("ymk_t"), 1, "analyst", time.Time{})); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -255,11 +255,11 @@ func TestJoinHereAndTerminal(t *testing.T) {
 		}
 	}()
 
-	t.Setenv("NAZAR_URL", s.address)
-	t.Setenv("NAZAR_KEY", "nzk_t")
-	t.Setenv("NAZAR_PIN", s.pin)
-	t.Setenv("NAZAR_LANG", "en")
-	c := client.New(client.Profile{URL: s.address, Key: "nzk_t", Pin: s.pin})
+	t.Setenv("YAMORI_URL", s.address)
+	t.Setenv("YAMORI_KEY", "ymk_t")
+	t.Setenv("YAMORI_PIN", s.pin)
+	t.Setenv("YAMORI_LANG", "en")
+	c := client.New(client.Profile{URL: s.address, Key: "ymk_t", Pin: s.pin})
 	id := ""
 	eventually(t, "alert", func() bool {
 		as, err := c.List(ctx, url.Values{"status": {"active"}})
@@ -279,7 +279,7 @@ func TestJoinHereAndTerminal(t *testing.T) {
 		{"false alarm", "close -false-alarm -note test " + id[:8]},
 	} {
 		if out, err := output(t, strings.Fields(x.args)...); err != nil || !strings.Contains(out, x.want) {
-			t.Errorf("nazar %s: %v\n%s", x.args, err, out)
+			t.Errorf("yamori %s: %v\n%s", x.args, err, out)
 		}
 	}
 	if out, _ := output(t, "alerts"); strings.Contains(out, id[:8]) {
@@ -290,15 +290,15 @@ func TestJoinHereAndTerminal(t *testing.T) {
 	}
 
 	// Someone in between has another key.
-	t.Setenv("NAZAR_PIN", "sha256//"+strings.Repeat("A", 43)+"=")
+	t.Setenv("YAMORI_PIN", "sha256//"+strings.Repeat("A", 43)+"=")
 	if _, err := output(t, "status"); !errors.Is(err, client.ErrPin) {
 		t.Errorf("another key was accepted: %v", err)
 	}
-	t.Setenv("NAZAR_PIN", "")
+	t.Setenv("YAMORI_PIN", "")
 	if _, err := output(t, "status"); err == nil {
 		t.Error("an unknown certificate was accepted without a key")
 	}
-	t.Setenv("NAZAR_URL", "http://siem.example.com")
+	t.Setenv("YAMORI_URL", "http://siem.example.com")
 	if _, err := output(t, "status"); err == nil || !strings.Contains(err.Error(), "TLS") {
 		t.Errorf("a key would have been sent without TLS: %v", err)
 	}
@@ -312,11 +312,11 @@ func TestLiveUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(st.AddUser(ctx, "ann", auth.HashPassword("a long test passphrase"), "viewer"), st.AddKey(ctx, "term", auth.HashToken("nzk_t"), 1, "viewer", time.Time{})); err != nil {
+	if err := errors.Join(st.AddUser(ctx, "ann", auth.HashPassword("a long test passphrase"), "viewer"), st.AddKey(ctx, "term", auth.HashToken("ymk_t"), 1, "viewer", time.Time{})); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
-	c := client.New(client.Profile{URL: s.address, Key: "nzk_t", Pin: s.pin})
+	c := client.New(client.Profile{URL: s.address, Key: "ymk_t", Pin: s.pin})
 	go c.Follow(ctx)
 	eventually(t, "connection", c.Online)
 	if err := c.SetStatus(ctx, "x", "resolved"); err == nil || !strings.Contains(err.Error(), "role") {
@@ -327,7 +327,7 @@ func TestLiveUpdates(t *testing.T) {
 }
 
 func TestCheckAndOffset(t *testing.T) {
-	t.Setenv("NAZAR_LANG", "en")
+	t.Setenv("YAMORI_LANG", "en")
 	dir := t.TempDir()
 	quiet, attack := filepath.Join(dir, "a.log"), filepath.Join(dir, "b.log")
 	at := func(ago time.Duration) string { return time.Now().Add(-ago).Format("02/Jan/2006:15:04:05 -0700") }
@@ -368,7 +368,7 @@ func TestCheckAndOffset(t *testing.T) {
 
 // Everything the scan reports comes from files, so a directory can stand for a machine.
 func TestSurvey(t *testing.T) {
-	t.Setenv("NAZAR_LANG", "en")
+	t.Setenv("YAMORI_LANG", "en")
 	root := t.TempDir()
 	put := func(p, text string) {
 		t.Helper()
@@ -405,7 +405,7 @@ func TestSurvey(t *testing.T) {
 
 func TestFirstChoices(t *testing.T) {
 	silence(t)
-	t.Setenv("NAZAR_LANG", "en")
+	t.Setenv("YAMORI_LANG", "en")
 	s := server(t)
 	defer s.stop()
 	ctx := context.Background()

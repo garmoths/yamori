@@ -14,7 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // ctx carries one event through evaluation and caches lower-cased field values,

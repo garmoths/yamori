@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/build"
-	"nazar/internal/client"
+	"yamori/internal/build"
+	"yamori/internal/client"
 )
 
 func version([]string) error {
@@ -23,13 +23,13 @@ func version([]string) error {
 	return nil
 }
 
-// agentConfig reads what "nazar join" wrote into the service file.
+// agentConfig reads what "yamori join" wrote into the service file.
 type agentConfig struct{ address, pin, token string }
 
 var unitFlag = regexp.MustCompile(`(?m)^ExecStart=.*? -(?:url) "([^"]*)"(?:.*? -pin "([^"]*)")?`)
 
 func (m machine) agent() (c agentConfig, err error) {
-	unit, err := os.ReadFile(m.path(units + "nazar-agent.service"))
+	unit, err := os.ReadFile(m.path(units + "yamori-agent.service"))
 	if err != nil {
 		return c, err
 	}
@@ -51,7 +51,7 @@ func (c agentConfig) call(ctx context.Context, method, path string, wait time.Du
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Nazar-Version", build.Number)
+	req.Header.Set("Yamori-Version", build.Number)
 	res, err := client.HTTP(c.pin, wait).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("the server does not answer: %w", err)
@@ -80,12 +80,12 @@ func update(args []string) error {
 }
 
 func (m machine) update(ctx context.Context, force bool) error {
-	if _, err := os.Stat(m.path(units + "nazar.service")); err == nil {
-		return errors.New("this is the server: copy the new program here and run it with: sudo ./nazar install")
+	if _, err := os.Stat(m.path(units + "yamori.service")); err == nil {
+		return errors.New("this is the server: copy the new program here and run it with: sudo ./yamori install")
 	}
 	c, err := m.agent()
 	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("this machine is not connected to a server, see nazar join")
+		return errors.New("this machine is not connected to a server, see yamori join")
 	} else if err != nil {
 		return err
 	}
@@ -94,18 +94,18 @@ func (m machine) update(ctx context.Context, force bool) error {
 		return err
 	}
 	res.Body.Close()
-	theirs := res.Header.Get("Nazar-Version")
+	theirs := res.Header.Get("Yamori-Version")
 	if theirs == build.Number && !force {
 		say("Version %s is already the version of the server.", theirs)
 		return nil
 	}
-	res, err = c.call(ctx, "GET", "/download/nazar-linux-"+runtime.GOARCH, 10*time.Minute)
+	res, err = c.call(ctx, "GET", "/download/yamori-linux-"+runtime.GOARCH, 10*time.Minute)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
 	to := m.path(program)
-	fresh, old := filepath.Join(filepath.Dir(to), ".nazar.new"), to+".old"
+	fresh, old := filepath.Join(filepath.Dir(to), ".yamori.new"), to+".old"
 	defer os.Remove(fresh)
 	out, err := os.OpenFile(fresh, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 	if err != nil {
@@ -130,15 +130,15 @@ func (m machine) update(ctx context.Context, force bool) error {
 }
 
 func (m machine) restartAgent(ctx context.Context) error {
-	if err := m.start("nazar-agent.service"); err != nil {
+	if err := m.start("yamori-agent.service"); err != nil {
 		return err
 	}
 	select {
 	case <-time.After(settle):
 	case <-ctx.Done():
 	}
-	if err := m.run("systemctl", "is-active", "--quiet", "nazar-agent.service"); err != nil {
-		return errors.New("the agent stopped right after its start, see journalctl -u nazar-agent")
+	if err := m.run("systemctl", "is-active", "--quiet", "yamori-agent.service"); err != nil {
+		return errors.New("the agent stopped right after its start, see journalctl -u yamori-agent")
 	}
 	return nil
 }

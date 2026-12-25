@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"nazar/internal/console"
+	"yamori/internal/console"
 )
 
 // Every sentence of the terminal has a Turkish version with the same places to fill.

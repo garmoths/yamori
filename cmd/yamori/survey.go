@@ -12,10 +12,10 @@ import (
 	"strconv"
 	"strings"
 
-	"nazar/internal/client"
-	"nazar/internal/disk"
-	"nazar/internal/logs"
-	"nazar/internal/ruleset"
+	"yamori/internal/client"
+	"yamori/internal/disk"
+	"yamori/internal/logs"
+	"yamori/internal/ruleset"
 )
 
 // survey looks at a machine before anything is installed, so that nobody has to know which
@@ -47,10 +47,10 @@ func (m machine) gaps(sources []logs.Source) (out []finding) {
 	}
 	open := m.listening()
 	if (open[80] || open[443]) && !has("nginx") {
-		out = append(out, finding{name: "Web server", detail: tr("running, but its access log was not found"), help: "In a container it writes elsewhere. Add the file in " + units + "nazar-agent.service, which says how.", note: true})
+		out = append(out, finding{name: "Web server", detail: tr("running, but its access log was not found"), help: "In a container it writes elsewhere. Add the file in " + units + "yamori-agent.service, which says how.", note: true})
 	}
 	if runtime.GOOS == "linux" && !has("auditd") {
-		out = append(out, finding{name: "Programs", detail: tr("started programs are not recorded"), help: "To see them, install auditd and add to /etc/audit/rules.d/nazar.rules: -a always,exit -F arch=b64 -S execve", note: true})
+		out = append(out, finding{name: "Programs", detail: tr("started programs are not recorded"), help: "To see them, install auditd and add to /etc/audit/rules.d/yamori.rules: -a always,exit -F arch=b64 -S execve", note: true})
 	}
 	return out
 }

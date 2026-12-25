@@ -1,4 +1,8 @@
-# Nazar
+<img src="docs/logo.svg" alt="" width="96">
+
+# Yamori
+
+Named after the yamori (家守), the small gecko on the walls of Japanese houses, whose name means "protector of the house".
 
 A SIEM in a single Go binary. It collects logs, runs [Sigma](https://sigmahq.io) detection rules on them as they arrive, links related events into attacks, and shows the result live.
 
@@ -9,33 +13,33 @@ A SIEM in a single Go binary. It collects logs, runs [Sigma](https://sigmahq.io)
 There are no ready-made downloads yet. Build the program with Go 1.27 or newer. It is one file without dependencies, so it can be copied to any Linux server:
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o nazar ./cmd/nazar
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o yamori ./cmd/yamori
 ```
 
 **Was this server attacked?** One command, no installation. It finds the system log, the web server and the audit log by itself and looks at the last day:
 
 ```bash
-sudo ./nazar check
+sudo ./yamori check
 ```
 
-`nazar watch` keeps looking, and `nazar top` shows the same as a full-screen view.
+`yamori watch` keeps looking, and `yamori top` shows the same as a full-screen view.
 
 **Watch several servers.** On the machine that will collect everything:
 
 ```bash
-sudo ./nazar install
+sudo ./yamori install
 ```
 
-It looks for logs on the machine, says what is missing, and asks for a password and two more things: whether someone will look at the alerts every day, and where to send messages. Then it sets up the service, a daily backup and its own certificate, and watches the machine it runs on. `nazar install -check` only looks and changes nothing. This prints the one line to run on each other server:
+It looks for logs on the machine, says what is missing, and asks for a password and two more things: whether someone will look at the alerts every day, and where to send messages. Then it sets up the service, a daily backup and its own certificate, and watches the machine it runs on. `yamori install -check` only looks and changes nothing. This prints the one line to run on each other server:
 
 ```bash
-sudo nazar invite
+sudo yamori invite
 ```
 
 **Only look around.** The demo replays an intrusion about once a minute, on simulated traffic in a temporary directory. It prints a password for http://127.0.0.1:8787 and contacts nothing outside your machine:
 
 ```bash
-go run ./cmd/nazar demo
+go run ./cmd/yamori demo
 ```
 
 The installer and the services have only been tested against an imitated system so far, not on a real server.
@@ -48,7 +52,7 @@ The installer and the services have only been tested against an imitated system 
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
 - **Ships 267 rules** for Windows, Linux, web servers, your own applications, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
 - **Has rule packs**: Basic, Balanced and Wide add none, 1,716 or 3,302 rules of the [SigmaHQ](https://github.com/SigmaHQ/sigma) project. A trial on your own stored events shows how many more alerts a pack would raise. Only rules for logs that arrive are loaded.
-- **Works without a server**: `nazar check` and `nazar watch` look at the machine they run on, `nazar scan` at Windows `.evtx` files or copied text logs. Formats are recognized by content.
+- **Works without a server**: `yamori check` and `yamori watch` look at the machine they run on, `yamori scan` at Windows `.evtx` files or copied text logs. Formats are recognized by content.
 - **Works from the terminal**: a live view, search, and closing alerts, with JSON output and exit codes for scripts.
 - **Fits into your admin panel**: a small window with the open alerts, a JSON address for your own code, and alerts about password guessing against the panel itself.
 - **Knows bad addresses**: import any public feed of addresses, domains or file hashes. New log lines are checked as they arrive, stored ones on request.
@@ -66,7 +70,7 @@ The installer and the services have only been tested against an imitated system 
 
 ```mermaid
 flowchart LR
-  agent[nazar ship] -->|gzip over HTTPS| ingest[Ingest API]
+  agent[yamori ship] -->|gzip over HTTPS| ingest[Ingest API]
   device[Network devices] -->|syslog| receive[Receiver] --> parse
   ingest --> parse[Parsers] --> queue[Bounded queue]
   lists[Threat lists] --> enrich
@@ -146,77 +150,77 @@ The figures after tuning come from the logs that were used for tuning, so expect
 ## Use it from the terminal
 
 ```bash
-nazar connect https://siem.example.com:8787
+yamori connect https://siem.example.com:8787
 ```
 
 This signs in once and stores a key that lasts 90 days, never the password. Then:
 
 | Command | What it does |
 |---|---|
-| `nazar top` | All open alerts, live. Enter shows the evidence, `r` resolves, `f` marks a false alarm, `/` searches |
-| `nazar status` | A short summary. Ends with exit code 3 while a critical alert is open |
-| `nazar alerts -level high` | Lists alerts |
-| `nazar show 3fa9c1d2` | One alert with its evidence |
-| `nazar close -false-alarm -note "backup job" 3fa9c1d2` | Closes alerts |
-| `nazar search 'user:root sshd'` | Searches events |
+| `yamori top` | All open alerts, live. Enter shows the evidence, `r` resolves, `f` marks a false alarm, `/` searches |
+| `yamori status` | A short summary. Ends with exit code 3 while a critical alert is open |
+| `yamori alerts -level high` | Lists alerts |
+| `yamori show 3fa9c1d2` | One alert with its evidence |
+| `yamori close -false-alarm -note "backup job" 3fa9c1d2` | Closes alerts |
+| `yamori search 'user:root sshd'` | Searches events |
 
-Every listing takes `-json`. Scripts can set `NAZAR_URL`, `NAZAR_KEY` and `NAZAR_PIN` instead of connecting. With `LANG=tr_TR.UTF-8` or `NAZAR_LANG=tr` the terminal speaks Turkish.
+Every listing takes `-json`. Scripts can set `YAMORI_URL`, `YAMORI_KEY` and `YAMORI_PIN` instead of connecting. With `LANG=tr_TR.UTF-8` or `YAMORI_LANG=tr` the terminal speaks Turkish.
 
 ## Connect your admin panel
 
 The Connections page creates what each way needs and shows the code to paste:
 
-- **Show Nazar in the panel.** One line of HTML adds a small window with the open alerts. Only the sites you name may show it. Its key is visible to everyone who sees that page, so it gives numbers and alert titles and nothing else.
-- **Report the panel's logins.** A short function for PHP, Node.js or Python sends each login. Nazar then warns about password guessing, attacks on one account from many addresses, and a login that follows them.
+- **Show Yamori in the panel.** One line of HTML adds a small window with the open alerts. Only the sites you name may show it. Its key is visible to everyone who sees that page, so it gives numbers and alert titles and nothing else.
+- **Report the panel's logins.** A short function for PHP, Node.js or Python sends each login. Yamori then warns about password guessing, attacks on one account from many addresses, and a login that follows them.
 - **Read alerts from your own code** at `/api/v1/status`:
 
 ```bash
-curl -H "Authorization: Bearer $NAZAR_KEY" https://siem.example.com:8787/api/v1/status
+curl -H "Authorization: Bearer $YAMORI_KEY" https://siem.example.com:8787/api/v1/status
 ```
 
 Web logs of WordPress and other login pages are watched without any of this.
 
 ## Set it up by hand
 
-`nazar install` does the following for you on Linux with systemd.
+`yamori install` does the following for you on Linux with systemd.
 
 ```bash
-go build -o bin/nazar ./cmd/nazar
+go build -o bin/yamori ./cmd/yamori
 ```
 
 ```bash
-./bin/nazar serve -addr 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem
+./bin/yamori serve -addr 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem
 ```
 
 The server prints a setup code. Open its address in a browser and use the code to create the first administrator. With `-tls-auto` instead of the two certificate options, the server makes its own certificate. Browsers warn about it once, agents and the terminal check its key.
 
 Two ways to keep it running:
 
-- [deploy/systemd/nazar.service](deploy/systemd/nazar.service), a service without root rights
+- [deploy/systemd/yamori.service](deploy/systemd/yamori.service), a service without root rights
 - [deploy/compose.yml](deploy/compose.yml), containers behind Caddy, which obtains the certificate
 
-**Connect servers.** The Log sources page shows one command that downloads the program from your server, finds the logs and starts the agent. The server hands out its own program. For machines with another processor, put for example `nazar-linux-arm64` into `downloads` below the data directory. On a machine without systemd, or only for a while, this sends logs until you stop it:
+**Connect servers.** The Log sources page shows one command that downloads the program from your server, finds the logs and starts the agent. The server hands out its own program. For machines with another processor, put for example `yamori-linux-arm64` into `downloads` below the data directory. On a machine without systemd, or only for a while, this sends logs until you stop it:
 
 ```bash
-nazar join -here https://siem.example.com:8787 CODE
+yamori join -here https://siem.example.com:8787 CODE
 ```
 
-By hand it looks like this, with the token in `NAZAR_TOKEN`:
+By hand it looks like this, with the token in `YAMORI_TOKEN`:
 
 ```bash
-./nazar ship -url https://siem.example.com:8787 -format syslog /var/log/auth.log
+./yamori ship -url https://siem.example.com:8787 -format syslog /var/log/auth.log
 ```
 
 ```bash
-./nazar ship -url https://siem.example.com:8787 -journal
+./yamori ship -url https://siem.example.com:8787 -journal
 ```
 
 Use one token per server and give it the server's name: the name identifies the machine when a log line does not, and the alert about a silent server is tied to it.
 
-**Connect network devices** by adding these options to `nazar serve`, then point the syslog output of the devices at that port. Syslog has no sign-in, so only the networks you name may send:
+**Connect network devices** by adding these options to `yamori serve`, then point the syslog output of the devices at that port. Syslog has no sign-in, so only the networks you name may send:
 
 ```bash
-./bin/nazar serve -addr 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem -syslog-addr 0.0.0.0:5514 -syslog-allow 10.0.5.0/24
+./bin/yamori serve -addr 0.0.0.0:8787 -tls-cert cert.pem -tls-key key.pem -syslog-addr 0.0.0.0:5514 -syslog-allow 10.0.5.0/24
 ```
 
 `-syslog-tls-addr` does the same over TLS. The Log sources page lists every device, and also addresses that were refused.
@@ -224,51 +228,51 @@ Use one token per server and give it the server's name: the name identifies the 
 CloudTrail delivers files with many records each. Split them into lines and ship the result with `-format cloudtrail`:
 
 ```bash
-jq -c '.Records[]' cloudtrail-file.json >> /var/spool/nazar/cloudtrail.json
+jq -c '.Records[]' cloudtrail-file.json >> /var/spool/yamori/cloudtrail.json
 ```
 
 **Connect Windows machines** with a forwarder that writes JSON, such as Winlogbeat or NXLog, and ship its output file with `-format windows`. Sysmon events are recognized too. There is no Windows service for the agent yet.
 
-**Choose a rule pack** on the Rules page, or with `nazar install -pack balanced`. The server downloads the SigmaHQ rules from GitHub (3 MB) and accepts only the release this version was tested with. They have their own license, the Detection Rule License 1.1. A server without internet access takes the file `sigma_all_rules.zip` of release r2026-07-01 as `rules/sigmahq-r2026-07-01.zip` below its data directory.
+**Choose a rule pack** on the Rules page, or with `yamori install -pack balanced`. The server downloads the SigmaHQ rules from GitHub (3 MB) and accepts only the release this version was tested with. They have their own license, the Detection Rule License 1.1. A server without internet access takes the file `sigma_all_rules.zip` of release r2026-07-01 as `rules/sigmahq-r2026-07-01.zip` below its data directory.
 
-**Add other rules** by naming a directory or .zip file. A rule that Nazar cannot use is reported and left out:
+**Add other rules** by naming a directory or .zip file. A rule that Yamori cannot use is reported and left out:
 
 ```bash
-./bin/nazar serve -extra-rules sigma_all_rules.zip
+./bin/yamori serve -extra-rules sigma_all_rules.zip
 ```
 
-The same option works for `nazar scan`, which checks logs copied from a suspicious machine:
+The same option works for `yamori scan`, which checks logs copied from a suspicious machine:
 
 ```bash
-./bin/nazar scan -extra-rules sigma_all_rules.zip /evidence/logs
+./bin/yamori scan -extra-rules sigma_all_rules.zip /evidence/logs
 ```
 
 **Add threat lists** on the Threat lists page, or from a scheduled job. A download that contains no usable entry leaves the old list in place:
 
 ```bash
-curl -fsS https://example.com/feed.txt | nazar threat import -data /var/lib/nazar -name feed
+curl -fsS https://example.com/feed.txt | yamori threat import -data /var/lib/yamori -name feed
 ```
 
-**Get messages and require two-step login** on the Settings page. If someone loses the phone, an admin can reset it on the Users page, or run `nazar user reset-mfa -name <user>` on the server.
+**Get messages and require two-step login** on the Settings page. If someone loses the phone, an admin can reset it on the Users page, or run `yamori user reset-mfa -name <user>` on the server.
 
 **Back up** while the server runs. The copy includes the keys, so store it as carefully as the original:
 
 ```bash
-./bin/nazar backup -data data -to /mnt/backup/nazar-today
+./bin/yamori backup -data data -to /mnt/backup/yamori-today
 ```
 
-**Monitor Nazar itself** with `-metrics-addr 127.0.0.1:9187`, which serves Prometheus metrics. They need no sign-in, so keep that address private.
+**Monitor Yamori itself** with `-metrics-addr 127.0.0.1:9187`, which serves Prometheus metrics. They need no sign-in, so keep that address private.
 
 **When something does not work,** ask on that machine. It checks services, connection, key, clock, disk and backup, and says what to do:
 
 ```bash
-sudo nazar doctor
+sudo yamori doctor
 ```
 
-**Update** the server by copying the new program to it and running `sudo ./nazar install` again. Data and settings stay. Then run this on the other machines. It takes the program from your server and goes back to the old one if the new one does not start:
+**Update** the server by copying the new program to it and running `sudo ./yamori install` again. Data and settings stay. Then run this on the other machines. It takes the program from your server and goes back to the old one if the new one does not start:
 
 ```bash
-sudo nazar update
+sudo yamori update
 ```
 
 **Storage.** Events are kept for 30 days (`-retention`) and up to 10 GB (`-max-size`), whichever comes first. That is roughly 24 million log lines. Settings show how much is in use. Alerts are not affected.
@@ -287,4 +291,4 @@ go test -race ./...
 node --test web/*.mjs
 ```
 
-One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The rules about Nazar itself are tested against a running server, those about web logins with written examples. The installation script runs in the tests with the real `curl` and `sh`, on an imitated system. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `nazar demo -web web/static` serves it from disk.
+One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The rules about Yamori itself are tested against a running server, those about web logins with written examples. The installation script runs in the tests with the real `curl` and `sh`, on an imitated system. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `yamori demo -web web/static` serves it from disk.

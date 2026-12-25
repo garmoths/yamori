@@ -1,0 +1,10 @@
+# Runs from yamori-backup.timer. A copy on the same disk does not survive the disk: move it elsewhere.
+[Unit]
+Description=Yamori backup
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/mkdir -p -m 700 /var/backups/yamori
+ExecStart=/bin/sh -c 'exec /usr/local/bin/yamori backup -data /var/lib/yamori -to "/var/backups/yamori/$$(date +%%F-%%H%%M%%S)"'
+ExecStartPost=/usr/bin/find /var/backups/yamori -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -r {} +
+UMask=0077

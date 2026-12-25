@@ -114,7 +114,7 @@ function list({ params, user, go, changed }) {
     } catch (e) { fill(box, problem(e)); }
   };
   load();
-  return { el: [page(t('Rules'), t('What Nazar looks for in your logs.'), tabs([['all', t('All')], ['custom', t('Own')], ['off', t('Switched off')], ['busy', t('Most alerts')], ['quiet', t('Never fired')]], show, (v) => go(`#/rules?show=${v}`), t('Show')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/rules/new', ...hot('n') }, icon('plus'), t('New rule'), combo('n'))),
+  return { el: [page(t('Rules'), t('What Yamori looks for in your logs.'), tabs([['all', t('All')], ['custom', t('Own')], ['off', t('Switched off')], ['busy', t('Most alerts')], ['quiet', t('Never fired')]], show, (v) => go(`#/rules?show=${v}`), t('Show')), user.role === 'admin' && h('a', { class: 'btn primary', href: '#/rules/new', ...hot('n') }, icon('plus'), t('New rule'), combo('n'))),
     packBar(user, load), noisy, mutes, h('div', { class: 'filters' }, find), box] };
 }
 
@@ -176,7 +176,7 @@ function editor({ path, user, go }) {
     const template = h('div', { class: 'chips' }, h('span', { class: 'dim' }, t('Start from:')), Object.values(TEMPLATES).map(([name, make]) => h('button', { type: 'button', onclick: () => { area.value = make(); area.dispatchEvent(new Event('input')); } }, t(name))));
     fill(box, h('header', { class: 'head case' }, h('div', {}, h('a', { class: 'link crumb', href: '#/rules' }, icon('back'), t('Rules')), h('div', { class: 'title' }, info.level && severity(info.level), h('h1', {}, fresh ? t('New rule') : t(info.title))), info.description && h('p', { class: 'dim' }, about(info))),
       h('div', { class: 'group' }, !fresh && h('a', { class: 'btn', href: `#/alerts?status=&rule=${encodeURIComponent(id)}` }, icon('alerts'), `${count(info.hits || 0)} ${t('alerts')}`), !fresh && user.role === 'admin' && button(t('Copy as own rule'), { onclick: copy }, 'copy'), !fresh && may && button(t('Delete'), { class: 'quiet', onclick: remove }), may && save)),
-    h('div', { class: 'case-grid even' }, h('div', {}, fresh && template, h('div', { class: 'panel' }, h('header', {}, h('h2', {}, t('Rule text')), info.updated_by ? h('span', { class: 'dim' }, `${info.updated_by}, ${ago(info.updated)}`) : !fresh && !mine ? h('span', { class: 'dim' }, info.pack ? `${t('From an added rule pack, read only:')} ${info.pack}` : t('Shipped with Nazar, read only')) : copyButton(area.value)), h('div', { class: 'editor mono' }, h('div', { class: 'paper' }, shade, area)), verdict)),
+    h('div', { class: 'case-grid even' }, h('div', {}, fresh && template, h('div', { class: 'panel' }, h('header', {}, h('h2', {}, t('Rule text')), info.updated_by ? h('span', { class: 'dim' }, `${info.updated_by}, ${ago(info.updated)}`) : !fresh && !mine ? h('span', { class: 'dim' }, info.pack ? `${t('From an added rule pack, read only:')} ${info.pack}` : t('Shipped with Yamori, read only')) : copyButton(area.value)), h('div', { class: 'editor mono' }, h('div', { class: 'paper' }, shade, area)), verdict)),
       h('div', {}, user.role !== 'viewer' && h('div', { class: 'group testbar' }, pick(t('Time range'), range, ['1h', '24h', '7d', '30d'].map((r) => [r, `${t('Last')} ${t(`range ${r}`).replace('range ', '')}`]), (v) => { range = v; }), run), out)));
     size(); check();
     requestAnimationFrame(size);

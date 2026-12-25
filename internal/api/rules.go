@@ -7,12 +7,12 @@ import (
 	"slices"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/query"
-	"nazar/internal/ruleset"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/query"
+	"yamori/internal/ruleset"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 // ruleInfo is what the rule list shows for a rule or correlation.

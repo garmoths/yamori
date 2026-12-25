@@ -13,13 +13,13 @@ import (
 	"sync"
 	"time"
 
-	"nazar/internal/console"
-	"nazar/internal/detect"
-	"nazar/internal/live"
-	"nazar/internal/logs"
-	"nazar/internal/notify"
-	"nazar/internal/ship"
-	"nazar/internal/sigma"
+	"yamori/internal/console"
+	"yamori/internal/detect"
+	"yamori/internal/live"
+	"yamori/internal/logs"
+	"yamori/internal/notify"
+	"yamori/internal/ship"
+	"yamori/internal/sigma"
 )
 
 // localFlags are shared by the commands that read this machine's logs without a server.
@@ -32,7 +32,7 @@ type localFlags struct {
 func newLocalFlags(name string) localFlags {
 	f := flag.NewFlagSet(name, flag.ContinueOnError)
 	f.Usage = func() {
-		fmt.Fprintf(f.Output(), "Usage: nazar %s [flags] [journal | file | format=file ...]\n\nWithout files, the logs of this machine are found by themselves.\n\n", name)
+		fmt.Fprintf(f.Output(), "Usage: yamori %s [flags] [journal | file | format=file ...]\n\nWithout files, the logs of this machine are found by themselves.\n\n", name)
 		f.PrintDefaults()
 	}
 	return localFlags{f, f.String("rules", "", "rule directory (default: bundled rules)"), f.String("extra-rules", "", extraHelp),
@@ -76,7 +76,7 @@ func (f localFlags) begin(ctx context.Context, onAlert func(detect.Alert)) (m *l
 				err = fmt.Errorf("%w (try again with sudo)", err)
 			}
 			if err != nil {
-				fmt.Fprintln(os.Stderr, "nazar:", err)
+				fmt.Fprintln(os.Stderr, "yamori:", err)
 			}
 			return err
 		})
@@ -218,5 +218,5 @@ func watch(name string, args []string) error {
 	}
 }
 
-// errFound makes "nazar check" useful in scripts: it ends with status 3 if something was found.
+// errFound makes "yamori check" useful in scripts: it ends with status 3 if something was found.
 var errFound = errors.New("findings")

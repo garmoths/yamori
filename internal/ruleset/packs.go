@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/sigma"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
 )
 
 // A pack says how many of the community rules are used besides the bundled ones. More rules

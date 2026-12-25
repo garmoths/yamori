@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/incident"
-	"nazar/internal/parse"
-	"nazar/internal/sigma"
-	"nazar/internal/simulate"
-	"nazar/internal/store"
-	"nazar/rules"
+	"yamori/internal/detect"
+	"yamori/internal/incident"
+	"yamori/internal/parse"
+	"yamori/internal/sigma"
+	"yamori/internal/simulate"
+	"yamori/internal/store"
+	"yamori/rules"
 )
 
 var t0 = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)

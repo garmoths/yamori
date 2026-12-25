@@ -18,23 +18,23 @@ import (
 
 	"golang.org/x/term"
 
-	"nazar/deploy"
-	"nazar/internal/auth"
-	"nazar/internal/build"
-	"nazar/internal/client"
-	"nazar/internal/console"
-	"nazar/internal/logs"
-	"nazar/internal/ruleset"
-	"nazar/internal/selfcert"
-	"nazar/internal/store"
+	"yamori/deploy"
+	"yamori/internal/auth"
+	"yamori/internal/build"
+	"yamori/internal/client"
+	"yamori/internal/console"
+	"yamori/internal/logs"
+	"yamori/internal/ruleset"
+	"yamori/internal/selfcert"
+	"yamori/internal/store"
 )
 
 const (
-	program    = "/usr/local/bin/nazar"
+	program    = "/usr/local/bin/yamori"
 	units      = "/etc/systemd/system/"
-	tokenPath  = "/etc/nazar/token"
-	serverData = "/var/lib/nazar"
-	agentData  = "/var/lib/nazar-agent"
+	tokenPath  = "/etc/yamori/token"
+	serverData = "/var/lib/yamori"
+	agentData  = "/var/lib/yamori-agent"
 )
 
 // machine is the system that is being set up. Tests use another root and record the commands.
@@ -46,10 +46,10 @@ type machine struct {
 
 func thisMachine() (machine, error) {
 	if runtime.GOOS != "linux" {
-		return machine{}, errors.New("this sets up a systemd service, which only Linux has; here use nazar serve, nazar ship or nazar join -here")
+		return machine{}, errors.New("this sets up a systemd service, which only Linux has; here use yamori serve, yamori ship or yamori join -here")
 	}
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
-		return machine{}, errors.New("systemd is not running here; use nazar serve, nazar ship or nazar join -here")
+		return machine{}, errors.New("systemd is not running here; use yamori serve, yamori ship or yamori join -here")
 	}
 	if os.Geteuid() != 0 {
 		return machine{}, errors.New("run this with sudo")
@@ -146,7 +146,7 @@ func install(args []string) error {
 	}
 	ctx, stop := untilStopped()
 	defer stop()
-	if _, err := os.Stat(m.path(units + "nazar.service")); err != nil {
+	if _, err := os.Stat(m.path(units + "yamori.service")); err != nil {
 		if m.listening()[8787] {
 			return errors.New("another program already uses port 8787, stop it first; sudo ss -ltnp shows its name")
 		}
@@ -155,20 +155,20 @@ func install(args []string) error {
 		fmt.Println()
 	}
 	say("Installing the server")
-	if err := errors.Join(m.installProgram(), m.unit("nazar.service", deploy.ServerUnit),
-		m.unit("nazar-backup.service", deploy.BackupUnit), m.unit("nazar-backup.timer", deploy.BackupTimer)); err != nil {
+	if err := errors.Join(m.installProgram(), m.unit("yamori.service", deploy.ServerUnit),
+		m.unit("yamori-backup.service", deploy.BackupUnit), m.unit("yamori-backup.timer", deploy.BackupTimer)); err != nil {
 		return err
 	}
-	if err := m.start("nazar.service"); err != nil {
+	if err := m.start("yamori.service"); err != nil {
 		return err
 	}
-	if err := m.run("systemctl", "enable", "--now", "nazar-backup.timer"); err != nil {
+	if err := m.run("systemctl", "enable", "--now", "yamori-backup.timer"); err != nil {
 		return err
 	}
 	const here = "https://127.0.0.1:8787"
 	needed, pin, err := waitForServer(ctx, here, m.path(serverData))
 	if err != nil {
-		return fmt.Errorf("the server did not start, see journalctl -u nazar: %w", err)
+		return fmt.Errorf("the server did not start, see journalctl -u yamori: %w", err)
 	}
 	if needed {
 		c := client.New(client.Profile{URL: here, Pin: pin})
@@ -194,7 +194,7 @@ func install(args []string) error {
 		if err := m.join(ctx, here, pin, code, hostName(), nil); err != nil {
 			return err
 		}
-	} else if _, err := os.Stat(m.path(units + "nazar-agent.service")); err == nil { // an upgrade
+	} else if _, err := os.Stat(m.path(units + "yamori-agent.service")); err == nil { // an upgrade
 		if err := m.restartAgent(ctx); err != nil {
 			return err
 		}
@@ -259,7 +259,7 @@ func firstAdmin(ctx context.Context, c *client.Client, data, name string) (strin
 		if err == nil || !typed {
 			return pw, err
 		}
-		fmt.Fprintln(os.Stderr, "nazar:", err)
+		fmt.Fprintln(os.Stderr, "yamori:", err)
 	}
 }
 
@@ -275,7 +275,7 @@ func outsideAddress() string {
 }
 
 func newInvite(ctx context.Context, data string, machines int) (string, error) {
-	if _, err := os.Stat(filepath.Join(data, "nazar.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(data, "yamori.db")); err != nil {
 		return "", fmt.Errorf("there is no server here: %w", err)
 	}
 	st, err := store.Open(data)
@@ -336,7 +336,7 @@ func join(args []string) error {
 	name := f.String("name", hostName(), "name of this machine")
 	here := f.Bool("here", false, "do not install anything, send the logs until the command is stopped")
 	f.Usage = func() {
-		fmt.Fprintf(f.Output(), "Usage: nazar join [flags] URL CODE [journal | file | format=file ...]\n\nThe code comes from the Log sources page or from sudo nazar invite.\nWithout files, the logs of this machine are found by themselves.\n\n")
+		fmt.Fprintf(f.Output(), "Usage: yamori join [flags] URL CODE [journal | file | format=file ...]\n\nThe code comes from the Log sources page or from sudo yamori invite.\nWithout files, the logs of this machine are found by themselves.\n\n")
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {
@@ -360,7 +360,7 @@ func join(args []string) error {
 		if err != nil {
 			return err
 		}
-		dir, err := os.MkdirTemp("", "nazar-join-")
+		dir, err := os.MkdirTemp("", "yamori-join-")
 		if err != nil {
 			return err
 		}
@@ -409,7 +409,7 @@ func (m machine) join(ctx context.Context, address, pin, code, name string, args
 		return err
 	}
 	// This unit names the server and the logs, so a new one always replaces the old one.
-	if err := errors.Join(m.write(tokenPath, token+"\n", 0o600), m.write(units+"nazar-agent.service", agentUnit(address, pin, sources), 0o644)); err != nil {
+	if err := errors.Join(m.write(tokenPath, token+"\n", 0o600), m.write(units+"yamori-agent.service", agentUnit(address, pin, sources), 0o644)); err != nil {
 		return err
 	}
 	if err := m.restartAgent(ctx); err != nil {
@@ -450,10 +450,10 @@ func agentUnit(address, pin string, sources []logs.Source) string {
 	if !strings.Contains(rights, "CAP_") {
 		rights += "CapabilityBoundingSet=\n"
 	}
-	return `# Written by "nazar join". Add logs at the end of ExecStart, then run:
-#   systemctl daemon-reload && systemctl restart nazar-agent
+	return `# Written by "yamori join". Add logs at the end of ExecStart, then run:
+#   systemctl daemon-reload && systemctl restart yamori-agent
 [Unit]
-Description=Nazar log agent
+Description=Yamori log agent
 After=network-online.target
 Wants=network-online.target
 
@@ -461,7 +461,7 @@ Wants=network-online.target
 ExecStart=` + strings.Join(words, " ") + `
 LoadCredential=token:` + tokenPath + `
 DynamicUser=yes
-` + rights + `StateDirectory=nazar-agent
+` + rights + `StateDirectory=yamori-agent
 UMask=0077
 Restart=always
 RestartSec=5
@@ -501,7 +501,7 @@ func uninstall(args []string) error {
 }
 
 func (m machine) uninstall() error {
-	for _, u := range []string{"nazar-agent.service", "nazar-backup.timer", "nazar-backup.service", "nazar.service"} {
+	for _, u := range []string{"yamori-agent.service", "yamori-backup.timer", "yamori-backup.service", "yamori.service"} {
 		if _, err := os.Stat(m.path(units + u)); err != nil {
 			continue
 		}
@@ -521,7 +521,7 @@ func (m machine) uninstall() error {
 		}
 	}
 	say("%s was removed.", build.Name)
-	for _, p := range []string{serverData, "/var/backups/nazar"} {
+	for _, p := range []string{serverData, "/var/backups/yamori"} {
 		if _, err := os.Stat(m.path(p)); err == nil {
 			say("The data in %s was kept.", p)
 		}

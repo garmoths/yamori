@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/enrich"
-	"nazar/internal/event"
-	"nazar/internal/notify"
-	"nazar/internal/store"
+	"yamori/internal/detect"
+	"yamori/internal/enrich"
+	"yamori/internal/event"
+	"yamori/internal/notify"
+	"yamori/internal/store"
 )
 
 const (
@@ -174,7 +174,7 @@ func (s *Server) testWebhook(w http.ResponseWriter, r *http.Request, _ store.Use
 	return reply(w, http.StatusOK, struct{}{})
 }
 
-// WatchLists loads the threat lists again after "nazar threat import" has changed them.
+// WatchLists loads the threat lists again after "yamori threat import" has changed them.
 func (s *Server) WatchLists(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()

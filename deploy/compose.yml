@@ -1,8 +1,8 @@
-# NAZAR_DOMAIN=siem.example.com docker compose -f deploy/compose.yml up -d
+# YAMORI_DOMAIN=siem.example.com docker compose -f deploy/compose.yml up -d
 # The domain must point to this machine; Caddy then fetches a certificate by itself.
-# The one-time setup code is in the log: docker compose -f deploy/compose.yml logs nazar
+# The one-time setup code is in the log: docker compose -f deploy/compose.yml logs yamori
 services:
-  nazar:
+  yamori:
     build: { context: .., dockerfile: deploy/Dockerfile }
     command: [serve, -addr, "0.0.0.0:8787", -data, /data, -secure-cookies, -trusted-proxies, 172.31.87.0/24]
     volumes: [data:/data]
@@ -11,15 +11,15 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    healthcheck: { test: [CMD, /nazar, health], interval: 30s, timeout: 3s, start_period: 10s }
+    healthcheck: { test: [CMD, /yamori, health], interval: 30s, timeout: 3s, start_period: 10s }
     restart: unless-stopped
   caddy:
     image: caddy:2
-    command: [caddy, reverse-proxy, --from, "${NAZAR_DOMAIN:?set NAZAR_DOMAIN}", --to, "nazar:8787"]
+    command: [caddy, reverse-proxy, --from, "${YAMORI_DOMAIN:?set YAMORI_DOMAIN}", --to, "yamori:8787"]
     ports: ["80:80", "443:443"]
     volumes: [caddy:/data]
     networks: [inside]
-    depends_on: { nazar: { condition: service_healthy } }
+    depends_on: { yamori: { condition: service_healthy } }
     restart: unless-stopped
 networks:
   inside: { ipam: { config: [{ subnet: 172.31.87.0/24 }] } }

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // channels maps event log names to the service names that Sigma rules use.

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/sigma"
-	"nazar/internal/store"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
 )
 
 // maxGap is the longest silence between two alerts of one incident.

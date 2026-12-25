@@ -7,8 +7,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"nazar/internal/event"
-	"nazar/internal/sigma"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
 )
 
 const base = `

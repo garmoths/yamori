@@ -51,7 +51,7 @@ test('every module parses', () => {
 test('the name of the product can change', () => {
   // Turkish endings depend on the vowels of a word, so none may follow the name.
   const { t } = i18n;
-  assert.deepEqual(keys.map(t).filter((x) => /Nazar['’]/.test(x)), []);
+  assert.deepEqual(keys.map(t).filter((x) => /Yamori['’]/.test(x)), []);
   const code = files.filter((f) => f !== 'brand.js').map((f) => [f, readFileSync(new URL(f, dir), 'utf8').replace(/\/\/.*$/gm, '').replace(/\bt\('(?:[^'\\]|\\.)*'\)/g, '')]);
-  assert.deepEqual(code.filter(([, c]) => /Nazar/.test(c)).map(([f]) => f), []);
+  assert.deepEqual(code.filter(([, c]) => /Yamori/.test(c)).map(([f]) => f), []);
 });

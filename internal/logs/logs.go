@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/parse"
+	"yamori/internal/parse"
 )
 
 // Source is one log. An empty Path stands for the systemd journal.

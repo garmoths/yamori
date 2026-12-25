@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 // With thousands of rules for one log source, asking each of them about every event is slow.

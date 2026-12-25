@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/build"
-	"nazar/internal/event"
-	"nazar/internal/receive"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/build"
+	"yamori/internal/event"
+	"yamori/internal/receive"
+	"yamori/internal/store"
 )
 
 var versionFormat = regexp.MustCompile(`^\d{1,5}\.\d{1,5}\.\d{1,5}$`)
@@ -24,7 +24,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusUnauthorized, "ingest token required")
 	}
 	now := time.Now()
-	version := r.Header.Get("Nazar-Version")
+	version := r.Header.Get("Yamori-Version")
 	if !versionFormat.MatchString(version) {
 		version = ""
 	}
@@ -37,14 +37,14 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 	if returned {
 		s.pipe.Submit([]*event.Event{agentEvent(name, "returned", name+" sends signs of life again", now)})
 	}
-	w.Header().Set("Nazar-Version", build.Number)
+	w.Header().Set("Yamori-Version", build.Number)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
 func agentEvent(name, outcome, msg string, now time.Time) *event.Event {
 	return &event.Event{ID: event.NewID(), Time: now.UTC(), Received: now.UTC(), Host: name, Message: msg,
-		Source: event.LogSource{Product: "nazar", Service: "agent"},
+		Source: event.LogSource{Product: "yamori", Service: "agent"},
 		Fields: map[string]any{"agent": name, "host": name, "outcome": outcome}}
 }
 

@@ -29,19 +29,42 @@ export function bitmap(text) {
   return { w: x, h: Math.max(6, ...ys) - top + 1, on: on.map(([a, b]) => [a, b - top]) };
 }
 
-const light = (x, y, on, order = x) => svg('circle', { cx: x + .5, cy: y + .5, r: .41, class: on ? 'on' : null, style: { '--n': order } });
+const light = (x, y, on, order = x) => svg('circle', { cx: x + .5, cy: y + .5, r: .45, class: on ? 'on' : null, style: { '--n': order } });
 
 export function word(text = NAME) {
   const b = bitmap(text);
   return svg('svg', { class: 'word', viewBox: `0 0 ${b.w} ${b.h}`, 'aria-hidden': 'true' }, b.on.map(([x, y]) => light(x, y, true)));
 }
 
-// icon shown in the browser tab: the first letter of the name
-export function favicon() {
-  const b = bitmap([...NAME][0]), size = Math.max(b.w, b.h) + 4, dx = (size - b.w) / 2, dy = (size - b.h) / 2;
-  const dots = b.on.map(([x, y]) => `<circle cx="${x + dx + .5}" cy="${y + dy + .5}" r=".46"/>`).join('');
-  document.querySelector('link[rel=icon]')?.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${size / 4}" fill="#0a1216"/><g fill="#67bff5">${dots}</g></svg>`)}`);
-}
+// gecko is the logo. The drawing is mark.svg, which is also the icon in the browser tab.
+export const gecko = () => svg('svg', { class: 'gecko', viewBox: '0 0 64 64', 'aria-hidden': 'true' }, svg('use', { href: '/mark.svg#gecko' }));
+
+// The gecko in lights, for the board.
+const GECKO = `
+..............###........
+.............#####.......
+..#.#.#.....#######......
+...###......#.###.#.#.#.#
+...###......#######..###.
+....###......#####...###.
+.....###.....####...###..
+......###########..###...
+.......##############....
+.........##########......
+.........#######.........
+.......##########........
+.....#############.......
+....####.#######.###.....
+...###...######...###....
+.####.....#####....####..
+.###.......####.....###..
+#.#.#......#####...#.#.#.
+........#...####.........
+.......##....###.........
+.......##....###.........
+.......###..####.........
+........#######..........
+.........#####...........`.trim().split('\n');
 
 export const css = (el, name) => getComputedStyle(el).getPropertyValue(name).trim();
 
@@ -72,24 +95,31 @@ export function frames(el, step) {
   return () => { if (!running) { running = true; last = performance.now(); requestAnimationFrame(tick); } };
 }
 
-// poster fills its box with a board that shows a text. Lights near the pointer glow, and
-// signal('ok' | 'bad') sends a wave over the board.
+// poster fills its box with a board that shows a text. If there is room, the gecko climbs
+// up from behind it. Lights near the pointer glow, and signal('ok' | 'bad') sends a wave over
+// the board.
 export function poster(text = NAME) {
   const box = h('div', { class: 'poster', 'aria-hidden': 'true' }), b = bitmap(text);
   const pointer = { x: -1e4, y: -1e4, power: 0, goal: 0 }, waves = [];
   let grid = null, boot = 0;
-  const lit = new Set(b.on.map(([x, y]) => x * 100 + y));
+  const lit = new Set(b.on.map(([x, y]) => x * 100 + y)), size = { w: GECKO[0].length, h: GECKO.length };
   const layout = (w, H) => {
     const narrow = w < 860, room = narrow ? w : w - Math.min(560, w * .42);
-    const pitch = Math.max(5, Math.min(24, room / (b.w + 6))), cols = Math.ceil(w / pitch), rows = Math.ceil(H / pitch);
-    return { pitch, cols, rows, x: Math.round((room / pitch - b.w) / 2), y: Math.round((narrow ? H * .16 : H / 2) / pitch - b.h / 2), w, H };
+    // In a narrow window the form stands below the board, and the space above it counts.
+    const free = narrow ? box.nextElementSibling?.offsetTop ?? H : H, fit = Math.max(5, Math.min(24, room / (Math.max(b.w, size.w) + 6)));
+    const both = size.h + 4 + b.h, small = Math.min(fit, free / (both + 6)), climber = small >= 7;
+    const pitch = climber ? small : fit, tall = climber ? both : b.h, top = Math.round(((narrow && !climber ? H * .32 : free) / pitch - tall) / 2);
+    return { pitch, cols: Math.ceil(w / pitch), rows: Math.ceil(H / pitch), x: Math.round((room / pitch - b.w) / 2), y: top + tall - b.h, climber: climber && { x: Math.round((room / pitch - size.w) / 2), y: top }, w, H };
   };
   const { el, paint } = canvas(box, (ctx, w, H) => {
     if (!grid || grid.w !== w || grid.H !== H) grid = layout(w, H);
-    const { pitch, cols, rows } = grid, off = css(box, '--off'), on = css(box, '--on'), levels = Array.from({ length: 12 }, () => new Path2D()), bright = new Path2D(), tinted = new Path2D();
+    const { pitch, cols, rows } = grid, off = css(box, '--off'), on = css(box, '--on'), levels = Array.from({ length: 12 }, () => new Path2D()), bright = new Path2D(), tinted = new Path2D(), animal = new Path2D();
+    // Each step of the climb mirrors the drawing, so the legs and the tail swing.
+    const left = Math.round((1 - boot) ** 2 * (size.h + 2)), mirrored = left % 6 > 2;
+    const onGecko = (c, r) => { const x = c - grid.climber.x, y = r - grid.climber.y - left; return GECKO[y]?.[mirrored ? size.w - 1 - x : x] === '#'; };
     let tint = '';
     for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
-      const x = (c + .5) * pitch, y = (r + .5) * pitch, isOn = lit.has((c - grid.x) * 100 + r - grid.y) && c >= grid.x;
+      const x = (c + .5) * pitch, y = (r + .5) * pitch, isWord = lit.has((c - grid.x) * 100 + r - grid.y) && c >= grid.x && r >= grid.y, isAnimal = grid.climber && r < grid.y - 2 && onGecko(c, r), isOn = isWord || isAnimal;
       const d = Math.hypot(x - pointer.x, y - pointer.y) / (pitch * 7);
       let glow = d < 1 ? (1 - d) ** 2 * pointer.power : 0, colored = false;
       for (const v of waves) {
@@ -97,17 +127,18 @@ export function poster(text = NAME) {
         if (edge < 1) { glow = Math.max(glow, (1 - edge) * v.power); if (v.color && isOn) { colored = true; tint = v.color; } }
         else if (v.color && isOn && Math.hypot(x - v.x, y - v.y) < v.r) { colored = true; tint = v.color; }
       }
-      const reached = isOn && (c - grid.x) / b.w * .7 < boot, size = pitch * (reached ? .4 : .13 + glow * .24);
-      const path = reached ? (colored ? tinted : bright) : levels[Math.min(11, Math.floor(glow * 11))];
-      path.moveTo(x + size, y); path.arc(x, y, size, 0, 7);
+      const reached = isAnimal || isWord && (c - grid.x) / b.w * .4 < boot, radius = pitch * (reached ? .4 : .13 + glow * .24);
+      const path = reached ? (colored ? tinted : isAnimal ? animal : bright) : levels[Math.min(11, Math.floor(glow * 11))];
+      path.moveTo(x + radius, y); path.arc(x, y, radius, 0, 7);
     }
     levels.forEach((p, i) => { ctx.globalAlpha = 1; ctx.fillStyle = off; ctx.fill(p); if (i) { ctx.globalAlpha = i / 14; ctx.fillStyle = on; ctx.fill(p); } });
     ctx.globalAlpha = 1; ctx.fillStyle = on; ctx.fill(bright);
+    ctx.fillStyle = css(box, '--accent'); ctx.fill(animal);
     if (tint) { ctx.fillStyle = tint; ctx.fill(tinted); }
   });
   box.append(el);
   const start = frames(el, (ms) => {
-    boot = Math.min(1, boot + ms / 900);
+    boot = Math.min(1, boot + ms / 1500);
     pointer.power += (pointer.goal - pointer.power) * Math.min(1, ms / 90);
     for (const v of waves) { v.r += ms * v.speed; v.power = Math.max(0, 1 - v.r / v.reach); }
     for (let i = waves.length - 1; i >= 0; i--) if (waves[i].r > waves[i].reach) waves.splice(i, 1);

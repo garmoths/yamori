@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"nazar/internal/event"
+	"yamori/internal/event"
 )
 
 var now = time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)

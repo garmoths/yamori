@@ -1,20 +1,20 @@
-# "sudo nazar install" writes this file and starts the service.
+# "sudo yamori install" writes this file and starts the service.
 # By default the server makes its own certificate. To use one that browsers know, put it in
-# /etc/nazar, replace -tls-auto by
+# /etc/yamori, replace -tls-auto by
 #   -tls-cert ${CREDENTIALS_DIRECTORY}/cert -tls-key ${CREDENTIALS_DIRECTORY}/key
 # and add
-#   LoadCredential=cert:/etc/nazar/cert.pem
-#   LoadCredential=key:/etc/nazar/key.pem
+#   LoadCredential=cert:/etc/yamori/cert.pem
+#   LoadCredential=key:/etc/yamori/key.pem
 [Unit]
-Description=Nazar SIEM
+Description=Yamori SIEM
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/nazar serve -addr 0.0.0.0:8787 -data /var/lib/nazar -tls-auto
+ExecStart=/usr/local/bin/yamori serve -addr 0.0.0.0:8787 -data /var/lib/yamori -tls-auto
 ExecReload=/bin/kill -HUP $MAINPID
 DynamicUser=yes
-StateDirectory=nazar
+StateDirectory=yamori
 StateDirectoryMode=0700
 UMask=0077
 Restart=always

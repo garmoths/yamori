@@ -6,11 +6,11 @@ import _ "embed"
 //go:embed install.sh
 var InstallScript []byte
 
-//go:embed systemd/nazar.service
+//go:embed systemd/yamori.service
 var ServerUnit string
 
-//go:embed systemd/nazar-backup.service
+//go:embed systemd/yamori-backup.service
 var BackupUnit string
 
-//go:embed systemd/nazar-backup.timer
+//go:embed systemd/yamori-backup.timer
 var BackupTimer string

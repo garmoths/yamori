@@ -9,9 +9,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"nazar/internal/detect"
-	"nazar/internal/event"
-	"nazar/internal/sigma"
+	"yamori/internal/detect"
+	"yamori/internal/event"
+	"yamori/internal/sigma"
 )
 
 type fakeSink struct {

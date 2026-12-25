@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/store"
 )
 
 // noKeys marks routes that need a signed-in person. A leaked key must not be able to create
@@ -27,7 +27,7 @@ func roleOf(u store.User) auth.Role {
 	return auth.ParseRole(u.Role)
 }
 
-// keyUser resolves "Authorization: Bearer nzk_...". The rights are the lesser of what the key
+// keyUser resolves "Authorization: Bearer ymk_...". The rights are the lesser of what the key
 // and its owner have now.
 func (s *Server) keyUser(r *http.Request, header string) (store.User, error) {
 	key, ok := strings.CutPrefix(header, "Bearer ")
@@ -98,7 +98,7 @@ func (s *Server) addKey(w http.ResponseWriter, r *http.Request, u store.User) er
 	if in.Days > 0 {
 		until = time.Now().AddDate(0, 0, in.Days)
 	}
-	key := auth.NewToken("nzk_")
+	key := auth.NewToken("ymk_")
 	if err := errors.Join(s.store.AddKey(r.Context(), in.Name, auth.HashToken(key), u.ID, in.Role, until),
 		s.store.Audit(r.Context(), u.Name, "key.create", in.Name, in.Role, s.clientIP(r))); err != nil {
 		return err
@@ -135,7 +135,7 @@ func (s *Server) dropKey(w http.ResponseWriter, r *http.Request, u store.User) e
 }
 
 // status is a summary for the panels of other systems. It holds no log lines, addresses or
-// account names, because panels are often seen by more people than Nazar itself.
+// account names, because panels are often seen by more people than Yamori itself.
 func (s *Server) status(w http.ResponseWriter, r *http.Request, _ store.User) error {
 	counts, err := s.store.OpenAlerts(r.Context())
 	if err != nil {

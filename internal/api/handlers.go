@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/auth"
-	"nazar/internal/build"
-	"nazar/internal/event"
-	"nazar/internal/parse"
-	"nazar/internal/pipeline"
-	"nazar/internal/query"
-	"nazar/internal/store"
+	"yamori/internal/auth"
+	"yamori/internal/build"
+	"yamori/internal/event"
+	"yamori/internal/parse"
+	"yamori/internal/pipeline"
+	"yamori/internal/query"
+	"yamori/internal/store"
 )
 
 func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
@@ -79,8 +79,8 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			unparsed++
 			ev = parse.Raw(string(line), format, err, now)
-		} else if strings.EqualFold(strings.TrimSpace(ev.Source.Product), "nazar") {
-			ev.Source.Product = "external" // only the server itself may report as nazar
+		} else if strings.EqualFold(strings.TrimSpace(ev.Source.Product), "yamori") {
+			ev.Source.Product = "external" // only the server itself may report as yamori
 		}
 		if ev.Host == "" { // web server and audit logs do not name their machine
 			ev.Host = agent
@@ -131,11 +131,11 @@ var streamFormat = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // source reads the optional position headers. The stream is scoped to the token, so one
 // agent cannot make the server skip another agent's events.
 func (s *Server) source(r *http.Request, tok string) (pipeline.Source, int64, error) {
-	stream := r.Header.Get("Nazar-Stream")
+	stream := r.Header.Get("Yamori-Stream")
 	if stream == "" {
 		return pipeline.Source{}, 0, nil
 	}
-	start, err := strconv.ParseInt(r.Header.Get("Nazar-Offset"), 10, 64)
+	start, err := strconv.ParseInt(r.Header.Get("Yamori-Offset"), 10, 64)
 	if err != nil || start < 0 || start > 1<<60 || !streamFormat.MatchString(stream) {
 		return pipeline.Source{}, 0, fail(http.StatusBadRequest, "invalid stream position")
 	}
@@ -299,7 +299,7 @@ func (s *Server) addToken(w http.ResponseWriter, r *http.Request, u store.User) 
 	if !nameFormat.MatchString(in.Name) {
 		return fail(http.StatusBadRequest, "name must be 1-64 letters, digits, dots, dashes or underscores")
 	}
-	tok := auth.NewToken("nzr_")
+	tok := auth.NewToken("ymr_")
 	if err := errors.Join(s.store.AddToken(r.Context(), in.Name, auth.HashToken(tok)),
 		s.store.Audit(r.Context(), u.Name, "token.create", in.Name, "", s.clientIP(r))); err != nil {
 		return err

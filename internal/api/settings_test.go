@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"nazar/internal/auth"
-	"nazar/internal/detect"
-	"nazar/internal/sigma"
-	"nazar/internal/store"
-	"nazar/rules"
+	"yamori/internal/auth"
+	"yamori/internal/detect"
+	"yamori/internal/sigma"
+	"yamori/internal/store"
+	"yamori/rules"
 )
 
 func TestThreatLists(t *testing.T) {
@@ -65,7 +65,7 @@ func TestThreatLists(t *testing.T) {
 			t.Errorf("%q: %d", text, code)
 		}
 	}
-	// Another process replaces the list, as "nazar threat import" does.
+	// Another process replaces the list, as "yamori threat import" does.
 	if err := e.store.SaveThreatList(t.Context(), "feed", []string{"other.example"}, "cli"); err != nil {
 		t.Fatal(err)
 	}

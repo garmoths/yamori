@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"nazar/internal/store"
+	"yamori/internal/store"
 )
 
 // Kinds of entity.
