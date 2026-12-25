@@ -25,7 +25,7 @@ const (
 func (s *Server) alerts(w http.ResponseWriter, r *http.Request, _ store.User) error {
 	q := r.URL.Query()
 	aq := store.AlertQuery{Status: q.Get("status"), Level: q.Get("level"), Rule: q.Get("rule"),
-		Assignee: q.Get("assignee"), Text: q.Get("q"), Limit: limit(r, 200, 1000)}
+		Assignee: q.Get("assignee"), Text: q.Get("q"), Limit: limit(r, 200, 1000), Urgent: q.Get("sort") == "urgent", Fold: q.Get("fold") == "1"}
 	if len(aq.Text) > 200 {
 		return fail(http.StatusBadRequest, "search text is too long")
 	}
@@ -33,7 +33,7 @@ func (s *Server) alerts(w http.ResponseWriter, r *http.Request, _ store.User) er
 	if err != nil {
 		return err
 	}
-	return reply(w, http.StatusOK, map[string]any{"alerts": as, "truncated": len(as) == aq.Limit})
+	return send(w, r, map[string]any{"alerts": as, "truncated": len(as) == aq.Limit})
 }
 
 func (s *Server) alert(w http.ResponseWriter, r *http.Request, _ store.User) error {
@@ -114,7 +114,22 @@ func (s *Server) incidents(w http.ResponseWriter, r *http.Request, _ store.User)
 	if err != nil {
 		return err
 	}
-	return reply(w, http.StatusOK, map[string]any{"incidents": incident.Group(as), "stages": incident.Stages, "truncated": len(as) == incidentAlerts})
+	list := incident.Group(as)
+	if r.URL.Query().Get("count") == "1" { // for the menu, which asks after every new alert
+		n := 0
+		for _, i := range list {
+			if slices.ContainsFunc(i.Alerts, func(a store.StoredAlert) bool { return a.Status == "open" }) {
+				n++
+			}
+		}
+		return reply(w, http.StatusOK, map[string]int{"open": n})
+	}
+	for _, i := range list {
+		for k := range i.Alerts {
+			i.Alerts[k].EventIDs = nil // only the page of one alert shows its events
+		}
+	}
+	return send(w, r, map[string]any{"incidents": list, "stages": incident.Stages, "truncated": len(as) == incidentAlerts})
 }
 
 // incident returns the incident that contains an alert, so a link keeps working when an

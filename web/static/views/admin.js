@@ -108,11 +108,11 @@ export function sources({ params }) {
   const box = h('div', { class: 'panel' }, loading()), net = h('div', {}, loading());
   const load = async () => {
     try {
-      const { tokens } = await api('/tokens');
+      const { tokens, version } = await api('/tokens');
       const live = tokens.filter((k) => !k.revoked), old = tokens.filter((k) => k.revoked);
       const state = (k) => (k.silent ? ['critical', 'Silent'] : k.heartbeat || k.last_event ? ['good', 'Sending'] : ['low', 'Not connected yet']);
-      fill(box, live.length ? table(['Name', 'Status', 'Last log line', 'Last sign of life', 'Created', ''], live.map((k) => { const [color, text] = state(k); return h('tr', {}, h('td', {}, h('strong', { class: 'mono' }, k.name)), h('td', {}, h('span', { class: 'state' }, h('i', { class: `dot bg-${color}` }), t(text))),
-        h('td', { class: 'num' }, k.last_event ? h('a', { href: `#/search?${new URLSearchParams({ q: `agent:"${k.name}"` })}` }, ago(k.last_event)) : h('span', { class: 'dim' }, '–')), h('td', { class: 'num dim' }, k.heartbeat ? ago(k.heartbeat) : '–'), h('td', { class: 'num dim' }, stamp(k.created)),
+      fill(box, live.length ? table(['Name', 'Status', 'Last log line', 'Last sign of life', 'Version', ''], live.map((k) => { const [color, text] = state(k); return h('tr', {}, h('td', {}, h('strong', { class: 'mono' }, k.name)), h('td', {}, h('span', { class: 'state' }, h('i', { class: `dot bg-${color}` }), t(text))),
+        h('td', { class: 'num' }, k.last_event ? h('a', { href: `#/search?${new URLSearchParams({ q: `agent:"${k.name}"` })}` }, ago(k.last_event)) : h('span', { class: 'dim' }, '–')), h('td', { class: 'num dim' }, k.heartbeat ? ago(k.heartbeat) : '–'), h('td', { class: 'num dim', title: k.version && k.version !== version ? t('Update it with: sudo nazar update') : null }, k.version || '–', k.version && k.version !== version && h('span', { class: 'tag' }, t('Update available'))),
         h('td', {}, button(t('Revoke'), { class: 'quiet', onclick: guard(async () => { if (await ask(`${t('Revoke')}: ${k.name}`, t('The machine can no longer send logs with this token.'), t('Revoke'))) { await api(`/tokens/${k.id}`, { method: 'DELETE' }); await load(); } }) }))); }))
         : empty(t('No machine sends logs yet.'), t('Adding one takes about two minutes.'), button(t('Add a log source'), { class: 'primary', onclick: () => addSource(load) })),
       old.length > 0 && h('p', { class: 'dim pad' }, `${t('Revoked')}: ${old.map((k) => k.name).join(', ')}`));

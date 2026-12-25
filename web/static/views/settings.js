@@ -53,18 +53,34 @@ export function threats({ user }) {
   return { el: [page(t('Threat lists'), t('Known malicious addresses, domains and files. An alert is raised when one shows up in any log.'), admin && button(t('Add a threat list'), { class: 'primary', onclick: () => editList('', load) }, 'plus')), box, past] };
 }
 
+const size = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GB` : `${Math.round(n / 2 ** 20)} MB`);
+
+// How the server itself is doing. Each row turns red when someone has to act.
+function system(s) {
+  const share = s.limit ? s.used / s.limit : 0, old = !s.backup || Date.now() - new Date(s.backup) > 7 * 864e5;
+  const row = (name, value, note, bad) => h('div', { class: bad ? 'bad' : null }, h('dt', {}, t(name)), h('dd', {}, value, note && h('small', {}, note)));
+  return h('dl', { class: 'sysinfo' },
+    row('Version', s.version, `${s.platform}${s.commit ? `, ${s.commit}` : ''}`),
+    row('Running since', ago(s.started), `${size(s.memory)} ${t('of memory')}`),
+    row('Stored logs', s.limit ? `${size(s.used)} / ${size(s.limit)}` : size(s.used), [s.limit > 0 && h('progress', { max: 1, value: Math.min(share, 1), 'aria-label': t('Stored logs') }), s.oldest ? `${t('since')} ${stamp(s.oldest)}. ` : '', t('The oldest are deleted when the limit is reached.')]),
+    s.disk_total > 0 && row('Disk', `${size(s.disk_free)} ${t('free')}`, s.disk_low ? t('Almost full. Make room, or no more logs can be stored.') : `${t('of')} ${size(s.disk_total)}`, s.disk_low),
+    row('Events in 24 hours', count(s.events_24h), s.refused > 0 && `${count(s.refused)} ${t('were sent again because the server was busy')}`),
+    s.failed > 0 && row('Not stored', count(s.failed), t('These events could not be written. The reason is in the log of the server.'), true),
+    row('Last backup', s.backup ? ago(s.backup) : t('never'), old && t('Copy the data to another disk with: nazar backup'), old));
+}
+
 export function settings({ user }) {
   const box = h('div', { class: 'narrow' }, loading());
   const load = async () => {
     try {
-      const s = await api('/settings');
+      const [s, sys] = await Promise.all([api('/settings'), api('/system')]);
       const save = async (body) => { await api('/settings', { method: 'PATCH', body }); await load(); };
       const address = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', placeholder: 'https://hooks.slack.com/services/…', required: !s.webhook });
       const level = h('select', { class: 'field' }, [['critical', 'Only critical'], ['high', 'High and above'], ['medium', 'Medium and above'], ['low', 'Low and above']].map(([v, label]) => h('option', { value: v, selected: v === s.webhook_level }, t(label))));
       const force = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: s.require_mfa, 'aria-label': t('Require two-step login'), onchange: async () => {
         try { await save({ require_mfa: force.checked }); toast(t(force.checked ? 'Two-step login is required now' : 'Two-step login is optional now'), ''); } catch (e) { toast(t('Not saved'), e.message); force.checked = s.require_mfa; }
       } });
-      fill(box,
+      fill(box, panel(t('System'), null, system(sys)),
         panel(t('Chat notifications'), h('span', { class: 'state' }, h('i', { class: `dot bg-${s.webhook ? 'good' : 'low'}` }), s.webhook || t('Off')),
           h('p', { class: 'pad dim' }, t('Sends new alerts to Slack, Mattermost or Discord. A burst becomes one message.')),
           s.webhook_fixed && h('p', { class: 'pad warn' }, t('Another address was given when the server was started. It keeps receiving alerts too.')),

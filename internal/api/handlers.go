@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"nazar/internal/auth"
+	"nazar/internal/build"
 	"nazar/internal/event"
 	"nazar/internal/parse"
 	"nazar/internal/pipeline"
@@ -189,7 +190,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, _ store.User) er
 	if err != nil {
 		return errors.Join(err, ctx.Err())
 	}
-	return reply(w, http.StatusOK, map[string]any{"events": evs, "next": next})
+	return send(w, r, map[string]any{"events": evs, "next": next})
 }
 
 var cursorFormat = regexp.MustCompile(`^-?\d{1,18}_\d{1,18}$`)
@@ -287,7 +288,7 @@ func (s *Server) tokens(w http.ResponseWriter, r *http.Request, _ store.User) er
 	if err != nil {
 		return err
 	}
-	return reply(w, http.StatusOK, map[string]any{"tokens": ts})
+	return reply(w, http.StatusOK, map[string]any{"tokens": ts, "version": build.Number})
 }
 
 func (s *Server) addToken(w http.ResponseWriter, r *http.Request, u store.User) error {

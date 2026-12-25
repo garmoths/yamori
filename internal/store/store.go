@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS audit (
 // Store uses one writer connection and a pool of read-only ones, which matches SQLite's
 // single-writer model and keeps searches from blocking ingestion.
 type Store struct {
+	dir       string
 	w, r      *sql.DB
 	mutes     muteCache
 	auditMu   sync.Mutex
@@ -180,7 +181,7 @@ func Open(dir string) (*Store, error) {
 		return sql.Open("sqlite", (&url.URL{Scheme: "file", Path: file}).String()+
 			"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"+extra)
 	}
-	s := &Store{auditKey: key, secretKey: secretKey}
+	s := &Store{dir: dir, auditKey: key, secretKey: secretKey}
 	if s.w, err = open("&_pragma=journal_mode(WAL)&_txlock=immediate"); err != nil {
 		return nil, err
 	}
@@ -208,7 +209,7 @@ func Open(dir string) (*Store, error) {
 // upgrade adds columns that databases from earlier versions lack.
 func upgrade(db *sql.DB) error {
 	for _, c := range [][3]string{{"tokens", "heartbeat", "INTEGER NOT NULL DEFAULT 0"}, {"tokens", "silent", "INTEGER NOT NULL DEFAULT 0"},
-		{"tokens", "last_event", "INTEGER NOT NULL DEFAULT 0"}, {"alerts", "assignee", "TEXT NOT NULL DEFAULT ''"},
+		{"tokens", "last_event", "INTEGER NOT NULL DEFAULT 0"}, {"tokens", "version", "TEXT NOT NULL DEFAULT ''"}, {"alerts", "assignee", "TEXT NOT NULL DEFAULT ''"},
 		{"users", "totp", "TEXT NOT NULL DEFAULT ''"}, {"users", "totp_step", "INTEGER NOT NULL DEFAULT 0"}} {
 		var n int
 		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, c[0], c[1]).Scan(&n); err != nil {
@@ -418,15 +419,16 @@ type StoredAlert struct {
 	detect.Alert
 	Status   string `json:"status"`
 	Assignee string `json:"assignee"`
+	Similar  int    `json:"similar,omitempty"` // alerts of the same rule that this one stands for
 }
 
 const alertCols = `id,rule_id,title,level,kind,tags,host,entity,first_seen,last_seen,count,event_ids,status,assignee`
 
-func scanAlert(rows interface{ Scan(...any) error }) (StoredAlert, error) {
+func scanAlert(rows interface{ Scan(...any) error }, more ...any) (StoredAlert, error) {
 	var a StoredAlert
 	var tags, entity, ids []byte
 	var first, last int64
-	err := rows.Scan(&a.ID, &a.RuleID, &a.Title, &a.Level, &a.Kind, &tags, &a.Host, &entity, &first, &last, &a.Count, &ids, &a.Status, &a.Assignee)
+	err := rows.Scan(append([]any{&a.ID, &a.RuleID, &a.Title, &a.Level, &a.Kind, &tags, &a.Host, &entity, &first, &last, &a.Count, &ids, &a.Status, &a.Assignee}, more...)...)
 	if err != nil {
 		return a, err
 	}
@@ -443,9 +445,13 @@ type AlertQuery struct {
 	Text     string // part of the title or of an entity value
 	From, To time.Time
 	Limit    int
+	Urgent   bool // the worst first, instead of the newest
+	Fold     bool // only the newest of many alerts that one rule raised
 }
 
-// Alerts lists alerts, newest first.
+// foldFrom is the number of alerts of one rule that Fold joins.
+const foldFrom = 4
+
 // OpenAlerts counts the alerts nobody has closed yet, by level.
 func (s *Store) OpenAlerts(ctx context.Context) (map[string]int, error) {
 	rows, err := s.r.QueryContext(ctx, "SELECT level, count(*) FROM alerts WHERE status IN ('open','investigating') GROUP BY level")
@@ -465,6 +471,7 @@ func (s *Store) OpenAlerts(ctx context.Context) (map[string]int, error) {
 	return out, rows.Err()
 }
 
+// Alerts lists alerts, newest first unless the query says otherwise.
 func (s *Store) Alerts(ctx context.Context, q AlertQuery) ([]StoredAlert, error) {
 	where, args := []string{"1"}, []any{}
 	add := func(cond string, a ...any) { where, args = append(where, cond), append(args, a...) }
@@ -498,17 +505,28 @@ func (s *Store) Alerts(ctx context.Context, q AlertQuery) ([]StoredAlert, error)
 	if !q.To.IsZero() {
 		add("first_seen<?", q.To.UnixMicro())
 	}
-	rows, err := s.r.QueryContext(ctx, `SELECT `+alertCols+` FROM alerts WHERE `+strings.Join(where, " AND ")+` ORDER BY last_seen DESC, id LIMIT ?`, append(args, q.Limit)...)
+	from, order := `SELECT `+alertCols+`,0 AS similar FROM alerts WHERE `+strings.Join(where, " AND "), "last_seen DESC, id"
+	if q.Fold {
+		from = `SELECT ` + alertCols + `, iif(n<?,0,n) AS similar FROM (SELECT ` + alertCols + `, count(*) OVER (PARTITION BY rule_id) AS n,
+			row_number() OVER (PARTITION BY rule_id ORDER BY last_seen DESC, id) AS k FROM alerts WHERE ` + strings.Join(where, " AND ") + `) WHERE n<? OR k=1`
+		args = append(append([]any{foldFrom}, args...), foldFrom)
+	}
+	if q.Urgent {
+		order = "CASE level WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, " + order
+	}
+	rows, err := s.r.QueryContext(ctx, from+` ORDER BY `+order+` LIMIT ?`, append(args, q.Limit)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []StoredAlert{}
 	for rows.Next() {
-		a, err := scanAlert(rows)
+		var similar int
+		a, err := scanAlert(rows, &similar)
 		if err != nil {
 			return nil, err
 		}
+		a.Similar = similar
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -555,6 +573,42 @@ func (s *Store) Purge(ctx context.Context, before time.Time) (int64, error) {
 		n, _ := res.RowsAffected()
 		if total += n; n < 5000 {
 			return total, nil
+		}
+	}
+}
+
+// LastBackup names the setting that holds the time of the last backup.
+const LastBackup = "last_backup"
+
+// Dir returns the data directory.
+func (s *Store) Dir() string { return s.dir }
+
+// Usage returns the bytes in use and the time of the oldest event. Deleting does not make the
+// file smaller, its space is used again, so the size of the file would say too much.
+func (s *Store) Usage(ctx context.Context) (used int64, oldest time.Time, err error) {
+	var ts sql.NullInt64
+	err = s.r.QueryRowContext(ctx, `SELECT ((SELECT page_count FROM pragma_page_count)-(SELECT freelist_count FROM pragma_freelist_count))*(SELECT page_size FROM pragma_page_size), (SELECT min(ts) FROM events)`).Scan(&used, &ts)
+	if ts.Valid {
+		oldest = time.UnixMicro(ts.Int64).UTC()
+	}
+	return used, oldest, err
+}
+
+// Shrink deletes the oldest events while more than limit bytes are in use. It then goes on to
+// nine tenths of it, so that it does not have to run for every new batch.
+func (s *Store) Shrink(ctx context.Context, limit int64) (total int64, err error) {
+	for goal := limit; ; goal = limit / 10 * 9 {
+		used, _, err := s.Usage(ctx)
+		if err != nil || used <= goal {
+			return total, err
+		}
+		res, err := s.w.ExecContext(ctx, `DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY ts, seq LIMIT 5000)`)
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		if total += n; n == 0 {
+			return total, nil // what is left are alerts and settings
 		}
 	}
 }

@@ -36,6 +36,7 @@ Run a server for many machines:
   install        set up the server as a service (Linux, with sudo)
   invite         print the command that connects another machine
   join           connect this machine to a server
+  update         bring an agent to the version of its server
   uninstall      remove the services, keep the data
   demo           try it with simulated traffic
 
@@ -50,6 +51,7 @@ Work with a server from any terminal:
   disconnect     forget the server and delete the key
 
 Administration:
+  doctor         find out why something does not work
   serve          run the server in the foreground
   ship           send logs in the foreground
   user add       create an account (the password is read from the terminal or stdin)
@@ -60,6 +62,7 @@ Administration:
   backup         copy the database and its keys while the server runs
   audit verify   check the audit log for tampering
   health         exit with 0 if a server answers, for container health checks
+  version        print the version
 
 Run "nazar <command> -h" for flags.`
 
@@ -75,7 +78,7 @@ func main() {
 
 var commands = map[string]func([]string) error{
 	"check": func(a []string) error { return watch("check", a) }, "watch": func(a []string) error { return watch("watch", a) },
-	"top": top, "scan": scan, "install": install, "invite": invite, "join": join, "uninstall": uninstall, "demo": demo,
+	"top": top, "scan": scan, "install": install, "invite": invite, "join": join, "uninstall": uninstall, "update": update, "doctor": doctor, "version": version, "--version": version, "demo": demo,
 	"connect": connect, "disconnect": disconnect, "status": status, "alerts": listAlerts, "show": showAlert, "close": closeAlerts, "search": search,
 	"serve": serve, "ship": shipLogs, "user add": userAdd, "user reset-mfa": userResetMFA, "token add": tokenAdd,
 	"threat import": threatImport, "rules check": rulesCheck, "backup": backup, "audit verify": auditVerify, "health": health,

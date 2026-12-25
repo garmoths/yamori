@@ -102,3 +102,17 @@ detection:
   selection:
     outcome: lost
   condition: selection
+---
+title: Disk Of The Nazar Server Almost Full
+id: 0d0c9f0e-52a6-5e0e-9b0e-6d1f3c1f7a11
+name: nazar_disk_low
+status: stable
+description: Once the disk is full, neither logs nor alerts can be stored. Make room, or lower -max-size.
+level: high
+logsource:
+  product: nazar
+  service: disk
+detection:
+  selection:
+    outcome: low
+  condition: selection

@@ -399,3 +399,11 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .preview { width: 360px; max-width: 100%; height: 310px; border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; }
 .rows .row { display: flex; align-items: center; gap: 14px; padding: 11px 16px; } .rows.ways small { white-space: normal; } .key { margin-top: 14px; font-size: 12px; color: var(--ink2); } .note { margin-bottom: 14px; }
+.sysinfo > div { display: grid; grid-template-columns: 170px 1fr; gap: 14px; padding: 11px 16px; } .sysinfo > div + div { border-top: 1px solid var(--line); }
+.sysinfo dt { color: var(--ink2); } .sysinfo dd { font-variant-numeric: tabular-nums; } .sysinfo small { display: block; color: var(--ink2); } .sysinfo .bad dd, .sysinfo .bad small { color: var(--critical); }
+.sysinfo progress { display: block; width: 100%; max-width: 260px; height: 4px; margin: 7px 0; appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--line); }
+.sysinfo progress::-webkit-progress-bar { background: var(--line); } .sysinfo progress::-webkit-progress-value { background: var(--accent); } .sysinfo progress::-moz-progress-bar { background: var(--accent); }
+@media (max-width: 560px) { .sysinfo > div { grid-template-columns: 1fr; gap: 2px; } }
+.many { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; } .many small { color: var(--ink2); }
+.incidents .many { display: flex; align-items: center; gap: 14px; padding: 9px 16px; border-top: 1px solid var(--line); } .incidents .many:hover { background: var(--hover); }
+.many .icon { color: var(--ink3); } .many[aria-expanded="true"] .icon { transform: rotate(90deg); } .alert.many > a { padding-left: 14px; } .list .all { padding: 6px 14px; }

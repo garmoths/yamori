@@ -353,3 +353,85 @@ func TestResolvedAlertsExpire(t *testing.T) {
 		t.Error("history outlived its alert")
 	}
 }
+
+func TestShrink(t *testing.T) {
+	t.Parallel()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Second)
+	var evs []*event.Event
+	for i := range 20_000 { // newest first, so that the order of arrival does not help
+		evs = append(evs, &event.Event{ID: event.NewID(), Time: now.Add(-time.Duration(i) * time.Second), Received: now, Message: strings.Repeat("x", 300), Fields: map[string]any{"n": i}})
+	}
+	if err := s.Save(ctx, evs, []detect.Alert{{ID: "a", RuleID: "r", Title: "t", Level: "low", FirstSeen: now, LastSeen: now}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, oldest, err := s.Usage(ctx)
+	if err != nil || !oldest.Equal(now.Add(-19_999*time.Second)) {
+		t.Fatalf("%v %v", oldest, err)
+	}
+	if n, err := s.Shrink(ctx, before); n != 0 || err != nil {
+		t.Errorf("deleted %d although there is room: %v", n, err)
+	}
+	n, err := s.Shrink(ctx, before/2)
+	after, first, _ := s.Usage(ctx)
+	if err != nil || n == 0 || n == 20_000 || after > before/20*9 {
+		t.Errorf("deleted %d, %d of %d bytes left, %v", n, after, before, err)
+	}
+	if want := now.Add(-time.Duration(20_000-n-1) * time.Second); !first.Equal(want) {
+		t.Errorf("the oldest event is from %v, want %v", first, want)
+	}
+	// Alerts stay, and a limit that cannot be reached ends the loop.
+	if n, err := s.Shrink(ctx, 1); err != nil || n == 0 {
+		t.Errorf("%d %v", n, err)
+	}
+	if as, err := s.Alerts(ctx, AlertQuery{Limit: 5}); err != nil || len(as) != 1 {
+		t.Errorf("%d alerts left, %v", len(as), err)
+	}
+}
+
+// One noisy rule must not push the critical alert out of a short list.
+func TestAlertsFoldedAndUrgent(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	var as []detect.Alert
+	add := func(rule, level string, n int) {
+		for i := range n {
+			at := t0.Add(time.Duration(len(as)) * time.Minute)
+			as = append(as, detect.Alert{ID: fmt.Sprint(rule, i), RuleID: rule, Title: rule, Level: level, FirstSeen: at, LastSeen: at, Count: 1})
+		}
+	}
+	add("breakin", "critical", 1)
+	add("odd", "medium", 3)
+	add("noise", "high", 500)
+	if err := s.Save(ctx, nil, as, nil); err != nil {
+		t.Fatal(err)
+	}
+	list := func(q AlertQuery) (out []string) {
+		got, err := s.Alerts(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range got {
+			out = append(out, fmt.Sprint(a.ID, "/", a.Similar))
+		}
+		return out
+	}
+	for _, c := range []struct {
+		q    AlertQuery
+		want string
+	}{
+		{AlertQuery{Limit: 2}, "[noise499/0 noise498/0]"},
+		{AlertQuery{Limit: 2, Urgent: true}, "[breakin0/0 noise499/0]"},
+		{AlertQuery{Limit: 10, Urgent: true, Fold: true}, "[breakin0/0 noise499/500 odd2/0 odd1/0 odd0/0]"},
+		{AlertQuery{Limit: 10, Fold: true, Status: "active", Text: "odd"}, "[odd2/0 odd1/0 odd0/0]"},
+		{AlertQuery{Limit: 10, Fold: true, Status: "resolved"}, "[]"},
+	} {
+		if got := fmt.Sprint(list(c.q)); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.q, got, c.want)
+		}
+	}
+}

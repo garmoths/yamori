@@ -20,7 +20,9 @@ import (
 
 	"nazar/internal/api"
 	"nazar/internal/auth"
+	"nazar/internal/build"
 	"nazar/internal/detect"
+	"nazar/internal/disk"
 	"nazar/internal/event"
 	"nazar/internal/notify"
 	"nazar/internal/parse"
@@ -40,6 +42,7 @@ type options struct {
 	syslog, syslogTLS, syslogAllow        string
 	retention, alertRetention             time.Duration
 	queue                                 int
+	maxSize                               float64 // GB
 	secure, ownCert                       bool
 	downloads                             string
 	after                                 func(context.Context, *pipeline.Pipeline) // runs once listening
@@ -64,6 +67,7 @@ func serve(args []string) error {
 	f.StringVar(&o.webhookFile, "webhook-file", "", "file holding a Slack, Mattermost or Discord webhook address for new alerts")
 	f.StringVar(&o.webhookLevel, "webhook-level", "high", "lowest severity sent to the webhook")
 	f.DurationVar(&o.retention, "retention", 30*24*time.Hour, "delete events older than this")
+	f.Float64Var(&o.maxSize, "max-size", 10, "delete the oldest events when the database grows beyond this many gigabytes; 0 for no limit")
 	f.DurationVar(&o.alertRetention, "alert-retention", 365*24*time.Hour, "delete resolved alerts older than this; open ones are kept")
 	f.StringVar(&o.metrics, "metrics-addr", "", "serve Prometheus metrics, without sign-in, on this separate address")
 	f.StringVar(&o.syslog, "syslog-addr", "", "receive syslog from network devices on this address, over UDP and TCP")
@@ -86,7 +90,8 @@ func listenUntil(ctx context.Context, o options) error {
 	if o.downloads == "" {
 		o.downloads = filepath.Join(o.data, "downloads")
 	}
-	cfg := api.Config{SecureCookies: o.secure || o.cert != "" || o.ownCert, WebDir: o.webDir, Downloads: o.downloads}
+	cfg := api.Config{SecureCookies: o.secure || o.cert != "" || o.ownCert, WebDir: o.webDir, Downloads: o.downloads,
+		MaxBytes: int64(o.maxSize * (1 << 30)), Retention: o.retention}
 	var err error
 	var own *selfcert.Keeper
 	if o.ownCert {
@@ -165,6 +170,10 @@ func listenUntil(ctx context.Context, o options) error {
 	defer stop()
 	go reload(ctx, manager)
 	go retain(ctx, st, o.retention, o.alertRetention)
+	if cfg.MaxBytes > 0 {
+		go limit(ctx, st, cfg.MaxBytes, time.Minute)
+	}
+	go srv.WatchDisk(ctx, time.Minute, disk.Space)
 	go srv.WatchLists(ctx, time.Minute)
 	go srv.WatchAgents(ctx, 30*time.Second, 5*time.Minute)
 	if hook != nil {
@@ -203,7 +212,7 @@ func listenUntil(ctx context.Context, o options) error {
 	if cfg.SetupCode != "" {
 		fmt.Printf("\nNo users yet. Open Nazar in a browser and create the first administrator with this setup code: %s\n\n", cfg.SetupCode)
 	}
-	slog.Info("listening", "addr", ln.Addr().String(), "rules", len(engine.Rules), "correlations", len(engine.Correlations))
+	slog.Info("listening", "version", build.Number, "addr", ln.Addr().String(), "rules", len(engine.Rules), "correlations", len(engine.Correlations))
 	if cfg.Pin != "" {
 		slog.Info("own certificate", "key", cfg.Pin)
 	}
@@ -295,6 +304,24 @@ func retain(ctx context.Context, st *store.Store, keep, keepAlerts time.Duration
 	}
 }
 
+// limit keeps the database from filling the disk.
+func limit(ctx context.Context, st *store.Store, bytes int64, every time.Duration) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		if n, err := st.Shrink(ctx, bytes); err != nil && ctx.Err() == nil {
+			slog.Error("old events not deleted", "err", err)
+		} else if n > 0 {
+			slog.Warn("size limit reached, oldest events deleted", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
 // demo runs a throwaway instance: a day of history with two intrusions, then live traffic.
 func demo(args []string) error {
 	f := flag.NewFlagSet("demo", flag.ContinueOnError)
@@ -333,7 +360,7 @@ func demo(args []string) error {
 	if err != nil {
 		return err
 	}
-	return listen(options{addr: *addr, extraRules: *extra, syslog: *syslog, syslogAllow: "127.0.0.0/8", webDir: *webDir, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, queue: 100_000, after: traffic})
+	return listen(options{addr: *addr, extraRules: *extra, syslog: *syslog, syslogAllow: "127.0.0.0/8", webDir: *webDir, data: dir, retention: 30 * 24 * time.Hour, alertRetention: 365 * 24 * time.Hour, maxSize: 1, queue: 100_000, after: traffic})
 }
 
 func traffic(ctx context.Context, p *pipeline.Pipeline) {

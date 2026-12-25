@@ -27,6 +27,21 @@ async function download(incident) {
   } catch (e) { toast(t('Report not created'), e.message); }
 }
 
+// Many small incidents that one rule causes share a row, so that they do not hide the others.
+const FOLD = 4, unfolded = new Set();
+function bundle(list) {
+  const kind = (i) => (new Set(i.alerts.map((a) => a.rule_id)).size === 1 ? i.alerts[0].rule_id : ''), many = Map.groupBy(list, kind);
+  many.delete('');
+  return [...list].sort(urgency).flatMap((i) => {
+    const same = many.get(kind(i));
+    if (!same || same.length < FOLD) return [i];
+    if (same.shown) return unfolded.has(kind(i)) ? [i] : [];
+    same.shown = true;
+    return unfolded.has(kind(i)) ? [{ rule: kind(i), like: i, n: same.length }, i] : [{ rule: kind(i), like: i, n: same.length }];
+  });
+}
+export const urgency = (a, b) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level) || new Date(b.last_seen) - new Date(a.last_seen);
+
 export function incidents(ctx) { return ctx.path[1] ? one(ctx) : list(ctx); }
 
 function list({ params, go }) {
@@ -41,13 +56,14 @@ function list({ params, go }) {
       const rest = [...r.incidents], sorted = groups.map(([id, name, test]) => [id, name, rest.filter(test).map((i) => { rest.splice(rest.indexOf(i), 1); return i; })]);
       if (!r.incidents.length) { fill(box, h('div', { class: 'panel' }, empty(t('No incidents in this period.'), t('Alerts that belong together appear here as one incident.')))); return; }
       fill(box, sorted.filter(([, , xs]) => xs.length).map(([id, name, xs]) => {
-        const el = h('details', { class: 'panel fold', open: !folded.has(id) }, h('summary', {}, icon('chevron'), h('i', { class: `dot dot-${id}` }), t(name), h('span', { class: 'num dim' }, count(xs.length))),
-          h('ul', { class: 'incidents' }, xs.slice(0, shown[id] || PAGE).map((i) => h('li', {}, h('a', { href: `#/incidents/${i.id}` }, severity(i.level, false),
+        const rows = bundle(xs), el = h('details', { class: 'panel fold', open: !folded.has(id) }, h('summary', {}, icon('chevron'), h('i', { class: `dot dot-${id}` }), t(name), h('span', { class: 'num dim' }, count(xs.length))),
+          h('ul', { class: 'incidents' }, rows.slice(0, shown[id] || PAGE).map((i) => i.rule ? h('li', {}, h('button', { class: 'many', type: 'button', 'aria-expanded': String(unfolded.has(i.rule)), onclick: () => { unfolded.has(i.rule) ? unfolded.delete(i.rule) : unfolded.add(i.rule); load(); } }, severity(i.like.level, false),
+            h('span', { class: 'grow' }, h('strong', {}, headline(i.like)), h('small', {}, `${count(i.n)} ${t('similar incidents of one alert type')}`)), h('time', { class: 'dim num' }, ago(i.like.last_seen)), icon('chevron'))) : h('li', {}, h('a', { href: `#/incidents/${i.id}` }, severity(i.level, false),
             h('span', { class: 'grow' }, h('strong', {}, headline(i)), h('small', { class: 'mono' }, subtitle(i))),
             h('span', { class: 'path', title: i.stages.map(stageName).join(' → ') }, r.stages.map((s) => h('i', { class: i.stages.includes(s) ? 'on' : null })), h('span', { class: 'sr' }, i.stages.map(stageName).join(', '))),
             h('span', { class: 'dim num steps' }, `${count(i.alerts.length)} ${t(i.alerts.length === 1 ? 'alert' : 'alerts')}`), avatar(common(i.alerts.map((a) => a.assignee)) === '*' ? '' : i.alerts[0].assignee),
             h('time', { class: 'dim num', title: stamp(i.last_seen) }, ago(i.last_seen)))))),
-          xs.length > (shown[id] || PAGE) && h('p', { class: 'pad' }, button(`${t('Load more')} (${count(shown[id] || PAGE)} / ${count(xs.length)})`, { onclick: () => { shown[id] = (shown[id] || PAGE) + PAGE; load(); } })));
+          rows.length > (shown[id] || PAGE) && h('p', { class: 'pad' }, button(`${t('Load more')} (${count(shown[id] || PAGE)} / ${count(rows.length)})`, { onclick: () => { shown[id] = (shown[id] || PAGE) + PAGE; load(); } })));
         el.addEventListener('toggle', () => { el.open ? folded.delete(id) : folded.add(id); sessionStorage.setItem('folded', JSON.stringify([...folded])); });
         return el;
       }), r.truncated && h('p', { class: 'dim' }, t('Older alerts are not included.')));

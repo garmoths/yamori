@@ -54,6 +54,14 @@
 
 **Log text is cleaned before it reaches the terminal.** An attacker chooses user names and URLs. Control characters and invisible direction marks in them could otherwise recolour, hide or retitle what the operator sees.
 
+**The disk has a budget.** Time alone does not limit storage, because a noisy day can bring more than a quiet month. Every minute the space in use is compared with `-max-size`, and the oldest events go first. The file itself does not shrink, since SQLite uses freed pages again and a rewrite would need twice the space. If something else fills the disk, an alert comes at 5 % free, while it can still be stored.
+
+**Updates are pulled, never pushed.** A server that could replace the program on every machine would be the best target in the network. An administrator starts `nazar update` on the machine itself. It takes the program over the pinned connection, starts it once, keeps the old one until the service runs, and otherwise restores it.
+
+**The agent steps back.** Its service has the lowest priority for processor and disk and a hard memory limit, so a fault in it cannot slow down the machine it protects.
+
+**Lists are folded by rule.** Four or more open alerts of one rule share a row, and the most severe come first. In a test with community rules, one rule raised 987 of 995 incidents and buried six critical ones.
+
 **Unknown rule features are errors.** A modifier the engine does not support rejects the rule. Ignoring it would leave a rule that looks active and detects something else.
 
 **SQLite, with no full-text index.** One file is enough for the intended size, and write-ahead logging lets searches run during ingestion. A trigram index was measured on 382,000 events: free text search became about 1,000 times faster, but indexing cost 16 µs per event on top of roughly 40 µs, and the file grew by 26 %. Ingestion matters more here, and searches are normally limited by time and by indexed fields.

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,13 +91,19 @@ func (s *Server) installScript(w http.ResponseWriter, _ *http.Request) {
 var programFormat = regexp.MustCompile(`^nazar-(linux|darwin|windows)-(amd64|arm64)$`)
 
 // download hands out the program itself, so that machines need no internet access and always
-// get the version of their server. A code is required because the file is large.
+// get the version of their server. A code or a token is required because the file is large.
 func (s *Server) download(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("name")
 	if !programFormat.MatchString(name) {
 		return store.ErrNotFound
 	}
-	if err := s.guess(w, r, r.Header.Get("Nazar-Code"), func(hash string) error { return s.store.Invited(r.Context(), hash) }); err != nil {
+	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok { // "nazar update"
+		if _, err := s.store.TokenName(r.Context(), auth.HashToken(tok)); errors.Is(err, store.ErrNotFound) {
+			return fail(http.StatusUnauthorized, "ingest token required")
+		} else if err != nil {
+			return err
+		}
+	} else if err := s.guess(w, r, r.Header.Get("Nazar-Code"), func(hash string) error { return s.store.Invited(r.Context(), hash) }); err != nil {
 		return err
 	}
 	path := ""
@@ -113,6 +120,9 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusNotFound, "this server has no program for "+strings.TrimPrefix(name, "nazar-")+"; put it into the downloads directory")
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err == nil { // lets the other side notice when the file breaks off
+		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
 	io.Copy(w, f) // the answer has begun, so an error can no longer be reported

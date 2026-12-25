@@ -6,11 +6,13 @@ const HOTKEYS = { i: 'investigating', r: 'resolved', f: 'false_positive' };
 
 export function alerts({ params, path, go, user, changed }) {
   const id = path[1], may = user.role !== 'viewer';
-  const f = { status: params.get('status') ?? 'active', level: params.get('level') || '', assignee: params.get('assignee') || '', rule: params.get('rule') || '', q: params.get('q') || '' };
+  const f = { status: params.get('status') ?? 'active', level: params.get('level') || '', assignee: params.get('assignee') || '', rule: params.get('rule') || '', q: params.get('q') || '', sort: params.get('sort') || '' };
   const query = (over = {}) => { const all = { ...f, ...over }, p = new URLSearchParams(); for (const [k, v] of Object.entries(all)) if (v || k === 'status') p.set(k, v); return p; };
   const open = (alert, over) => go(`#/alerts${alert ? `/${alert}` : ''}?${query(over)}`);
   const list = h('div', { class: 'list', role: 'list' }, loading()), detail = h('div', { class: 'panel detail' }), bulk = h('div', { class: 'bulk', hidden: true });
   const chosen = new Set(), seen = new Set();
+  // One noisy rule must not hide the rest, so its alerts share a row until someone looks for them.
+  const fold = f.status === 'active' && !f.rule && !f.q;
   let all = [], people = [], first = true;
 
   const update = async (ids, body, said) => {
@@ -27,24 +29,30 @@ export function alerts({ params, path, go, user, changed }) {
   const toggle = (a) => { chosen.has(a) ? chosen.delete(a) : chosen.add(a); draw(); };
   const draw = () => {
     fill(list, all.map((a) => {
+      if (a.similar) return h('div', { class: 'alert many', role: 'listitem' }, h('a', { href: `#/alerts?${query({ rule: a.rule_id })}` }, severity(a.level, false), h('span', { class: 'grow' }, h('strong', {}, t(a.title)), h('small', {}, `${count(a.similar)} ${t('similar alerts, show them')}`)),
+        h('span', { class: 'end' }, h('time', { class: 'dim num', title: stamp(a.last_seen) }, ago(a.last_seen)), icon('chevron'))));
       const row = h('div', { class: `alert${a.id === id ? ' on' : ''}${!first && !seen.has(a.id) ? ' fresh' : ''}${active(a) ? '' : ' done'}`, role: 'listitem' },
         may && h('input', { type: 'checkbox', checked: chosen.has(a.id), 'aria-label': `${t('Select alert')}: ${t(a.title)}`, onchange: () => toggle(a.id) }),
         h('a', { href: `#/alerts/${a.id}?${query()}`, 'aria-current': a.id === id ? 'true' : null }, severity(a.level, false), h('span', { class: 'grow' }, h('strong', {}, t(a.title)), h('small', { class: 'mono' }, who(a))),
           h('span', { class: 'end' }, h('time', { class: 'dim num', title: stamp(a.last_seen) }, ago(a.last_seen)), h('span', { class: 'row' }, a.count > 1 && h('small', { class: 'num dim' }, `×${count(a.count)}`), a.status !== 'open' && h('i', { class: `dot dot-${a.status}`, title: t(cap(a.status)) }), a.assignee && avatar(a.assignee)))));
       return row;
     }));
+    if (may && f.rule && all.length > 1) list.prepend(h('p', { class: 'pad all' }, button(chosen.size === all.length ? t('Clear selection') : `${t('Select all')} (${count(all.length)})`, { class: 'quiet', onclick: () => { if (chosen.size === all.length) chosen.clear(); else for (const a of all) chosen.add(a.id); draw(); } })));
     if (!all.length) fill(list, empty(t('No alerts match.'), f.status === 'active' ? t('Everything has been handled.') : '', (f.level || f.assignee || f.rule || f.q) && button(t('Clear filters'), { onclick: () => open('', { level: '', assignee: '', rule: '', q: '' }) })));
     drawBulk();
   };
   const load = async () => {
     try {
-      const r = await api(`/alerts?${query()}`);
+      const p = query({ sort: f.sort === 'new' ? '' : 'urgent' });
+      if (fold) p.set('fold', '1');
+      if (f.rule) p.set('limit', '1000');
+      const r = await api(`/alerts?${p}`);
       all = r.alerts;
       for (const x of chosen) if (!all.some((a) => a.id === x)) chosen.delete(x);
       draw();
       for (const a of all) seen.add(a.id);
       first = false;
-      if (r.truncated) list.append(h('p', { class: 'dim pad' }, t('Only the newest alerts are shown. Narrow the filters to see others.')));
+      if (r.truncated) list.append(h('p', { class: 'dim pad' }, t('Not all alerts are shown. Narrow the filters to see others.')));
     } catch (e) { fill(list, problem(e)); }
   };
 
@@ -75,8 +83,8 @@ export function alerts({ params, path, go, user, changed }) {
   };
 
   const onKey = (e) => {
-    const at = all.findIndex((a) => a.id === id), targets = chosen.size ? [...chosen] : id ? [id] : [];
-    if (e.key === 'j' || e.key === 'k') { const next = all[at < 0 ? 0 : at + (e.key === 'j' ? 1 : -1)]; if (next) open(next.id); }
+    const list = all.filter((a) => !a.similar), at = list.findIndex((a) => a.id === id), targets = chosen.size ? [...chosen] : id ? [id] : [];
+    if (e.key === 'j' || e.key === 'k') { const next = list[at < 0 ? 0 : at + (e.key === 'j' ? 1 : -1)]; if (next) open(next.id); }
     else if (e.key === 'Escape' && (id || chosen.size)) { if (chosen.size) { chosen.clear(); draw(); } else open(''); }
     else if (!may) return;
     else if (e.key === 'x' && id) toggle(id);
@@ -91,6 +99,7 @@ export function alerts({ params, path, go, user, changed }) {
     h('div', { class: 'filters' }, h('form', { onsubmit: (e) => { e.preventDefault(); open(id, { q: find.value.trim() }); } }, find),
       h('div', { class: 'chips', role: 'group', 'aria-label': t('Severity') }, LEVELS.slice(1).reverse().map((l) => h('button', { type: 'button', 'aria-pressed': String(f.level === l), onclick: () => open(id, { level: f.level === l ? '' : l }) }, severity(l)))),
       h('div', { class: 'chips', role: 'group', 'aria-label': t('Assigned to') }, [[user.name, t('Mine')], ['none', t('Not assigned')]].map(([v, label]) => h('button', { type: 'button', 'aria-pressed': String(f.assignee === v), onclick: () => open(id, { assignee: f.assignee === v ? '' : v }) }, label))),
+      h('div', { class: 'chips' }, h('button', { type: 'button', 'aria-pressed': String(f.sort === 'new'), onclick: () => open(id, { sort: f.sort === 'new' ? '' : 'new' }) }, t('Newest first'))),
       f.rule && h('div', { class: 'chips' }, h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => open(id, { rule: '' }) }, t('One rule only'), icon('close')))),
     h('div', { class: `split${id ? ' picked' : ''}` }, h('div', { class: 'panel' }, bulk, list), detail)], onAlert: load, onKey };
 }

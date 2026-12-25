@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"nazar/internal/build"
 )
 
 // Heartbeat tells the server that the agent is running, also when no log line is written.
@@ -18,6 +20,7 @@ func Heartbeat(ctx context.Context, c *http.Client, url, token string, every tim
 			return
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Nazar-Version", build.Number)
 		res, err := c.Do(req)
 		if err == nil {
 			res.Body.Close()

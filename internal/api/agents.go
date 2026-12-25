@@ -5,14 +5,18 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
 	"nazar/internal/auth"
+	"nazar/internal/build"
 	"nazar/internal/event"
 	"nazar/internal/receive"
 	"nazar/internal/store"
 )
+
+var versionFormat = regexp.MustCompile(`^\d{1,5}\.\d{1,5}\.\d{1,5}$`)
 
 func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -20,7 +24,11 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusUnauthorized, "ingest token required")
 	}
 	now := time.Now()
-	name, returned, err := s.store.Heartbeat(r.Context(), auth.HashToken(tok), now)
+	version := r.Header.Get("Nazar-Version")
+	if !versionFormat.MatchString(version) {
+		version = ""
+	}
+	name, returned, err := s.store.Heartbeat(r.Context(), auth.HashToken(tok), version, now)
 	if errors.Is(err, store.ErrNotFound) {
 		return fail(http.StatusUnauthorized, "ingest token required")
 	} else if err != nil {
@@ -29,6 +37,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 	if returned {
 		s.pipe.Submit([]*event.Event{agentEvent(name, "returned", name+" sends signs of life again", now)})
 	}
+	w.Header().Set("Nazar-Version", build.Number)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

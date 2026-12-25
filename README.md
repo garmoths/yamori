@@ -46,17 +46,19 @@ The installer and the services have only been tested against an imitated system 
 - **Parses** syslog, journald, auditd, nginx access logs, AWS CloudTrail, Windows event logs, JSON and firewall messages (Cisco ASA, FortiGate, Linux netfilter). Lines it cannot parse are kept and counted.
 - **Detects** with a Sigma engine written from scratch: 18 string, numeric, network and encoding modifiers, nested conditions, and correlations (`event_count`, `value_count`, `temporal`, `temporal_ordered`) that can build on each other.
 - **Tells the story**: alerts that share an address, or an account on a server, become one incident with a graph, a timeline you can replay and a Markdown report.
-- **Ships 266 rules** for Windows, Linux, web servers, your own applications, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
+- **Ships 267 rules** for Windows, Linux, web servers, your own applications, networks and AWS, mapped to MITRE ATT&CK, such as "successful SSH login after brute force". Rules can be written, tested against stored events and switched off in the browser.
 - **Loads community rules**: a whole [SigmaHQ](https://github.com/SigmaHQ/sigma) release works as it is, and Nazar points out the rule that causes most of the noise.
 - **Works without a server**: `nazar check` and `nazar watch` look at the machine they run on, `nazar scan` at Windows `.evtx` files or copied text logs. Formats are recognized by content.
 - **Works from the terminal**: a live view, search, and closing alerts, with JSON output and exit codes for scripts.
 - **Fits into your admin panel**: a small window with the open alerts, a JSON address for your own code, and alerts about password guessing against the panel itself.
 - **Knows bad addresses**: import any public feed of addresses, domains or file hashes. New log lines are checked as they arrive, stored ones on request.
 - **Supports a team**: alerts and incidents have an owner, a status and a work history. Machines, accounts and addresses are ranked by risk.
+- **Keeps order**: urgent alerts come first, and hundreds of alerts from one noisy rule share a single row.
 - **Investigates**: a search language over all events, with counts per field.
 - **Notifies** Slack, Mattermost or Discord, with one message per burst. Known false alarms can be muted, always with a reason and an end date.
 - **Notices silence**: an alert is raised when a server stops sending logs, or when a program forges sshd or sudo entries in the journal.
 - **Survives crashes**: the server confirms a batch only after storing it, and recognizes repeats from its agent.
+- **Stays small**: one program of about 15 MB, no other services. The size of the database is limited, and an alert is raised before the disk is full.
 - **Protects itself**: three roles, Argon2id, two-step login that can be made mandatory, a tamper-evident audit log, and alerts on attacks against its own login page.
 - **Speaks** English and Turkish.
 
@@ -83,6 +85,10 @@ On an Apple M2 with 8 cores, using simulated traffic. [Public attack recordings]
 
 | What | Result |
 |---|---|
+| Memory of the server, idle and while it stores 300,000 lines | 33 MB, 63 MB |
+| Memory of the server with 3,532 rules, most of them from SigmaHQ | about 145 MB |
+| Memory and processor time of an agent that sends those lines | 22 MB, 0.2 s |
+| First visit to the interface, and every later one | about 90 KB, only changes |
 | Parse and evaluate all rules, one core | about 160,000 events/s |
 | The same with 3,340 rules (SigmaHQ and the bundled ones) | about 74,000 events/s |
 | HTTP to SQLite, 4 clients, 15 s, acknowledged after storage | about 21,700 events/s, 68 MB of memory |
@@ -251,9 +257,25 @@ curl -fsS https://example.com/feed.txt | nazar threat import -data /var/lib/naza
 
 **Monitor Nazar itself** with `-metrics-addr 127.0.0.1:9187`, which serves Prometheus metrics. They need no sign-in, so keep that address private.
 
+**When something does not work,** ask on that machine. It checks services, connection, key, clock, disk and backup, and says what to do:
+
+```bash
+sudo nazar doctor
+```
+
+**Update** the server by copying the new program to it and running `sudo ./nazar install` again. Data and settings stay. Then run this on the other machines. It takes the program from your server and goes back to the old one if the new one does not start:
+
+```bash
+sudo nazar update
+```
+
+**Storage.** Events are kept for 30 days (`-retention`) and up to 10 GB (`-max-size`), whichever comes first. That is roughly 24 million log lines. Settings show how much is in use. Alerts are not affected.
+
 `-rules <dir>` loads your own rules instead of the bundled ones, and `kill -HUP` reloads them. If a file is invalid, the running rules stay active.
 
 ## Development
+
+`sh deploy/release.sh` builds the program for all systems with checksums. [CHANGELOG.md](CHANGELOG.md) lists the versions, [SECURITY.md](SECURITY.md) says how to report a weakness.
 
 ```bash
 go test -race ./...
@@ -263,4 +285,4 @@ go test -race ./...
 node --test web/*.mjs
 ```
 
-One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The three rules about Nazar itself are tested against a running server, those about web logins with written examples. The installation script runs in the tests with the real `curl` and `sh`, on an imitated system. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `nazar demo -web web/static` serves it from disk.
+One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The rules about Nazar itself are tested against a running server, those about web logins with written examples. The installation script runs in the tests with the real `curl` and `sh`, on an imitated system. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `nazar demo -web web/static` serves it from disk.

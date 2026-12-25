@@ -162,6 +162,10 @@ func install(args []string) error {
 		if err := m.join(ctx, here, pin, code, hostName(), nil); err != nil {
 			return err
 		}
+	} else if _, err := os.Stat(m.path(units + "nazar-agent.service")); err == nil { // an upgrade
+		if err := m.restartAgent(ctx); err != nil {
+			return err
+		}
 	}
 	at := "https://" + outsideAddress() + ":8787"
 	say(console.Running, at, pin, at)
@@ -374,15 +378,8 @@ func (m machine) join(ctx context.Context, address, pin, code, name string, args
 	if err := errors.Join(m.write(tokenPath, token+"\n", 0o600), m.write(units+"nazar-agent.service", agentUnit(address, pin, sources), 0o644)); err != nil {
 		return err
 	}
-	if err := m.start("nazar-agent.service"); err != nil {
+	if err := m.restartAgent(ctx); err != nil {
 		return err
-	}
-	select {
-	case <-time.After(settle):
-	case <-ctx.Done():
-	}
-	if err := m.run("systemctl", "is-active", "--quiet", "nazar-agent.service"); err != nil {
-		return errors.New("the agent stopped right after its start, see journalctl -u nazar-agent")
 	}
 	say("This machine now sends its logs to %s:", address)
 	for _, s := range sources {
@@ -443,6 +440,13 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictNamespaces=yes
 LockPersonality=yes
+# The agent needs about 20 MB. The machine always comes first, and a fault cannot take it down.
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryMax=256M
+TasksMax=64
+Environment=GOMEMLIMIT=128MiB
 
 [Install]
 WantedBy=multi-user.target

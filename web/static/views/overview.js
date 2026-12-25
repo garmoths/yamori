@@ -2,7 +2,7 @@ import { t } from '../i18n.js';
 import { h, fill, api, count, severity, searchLink, assetLink, since, stamp, techniqueName, LEVELS } from '../lib.js';
 import { ranges, problem, loading, panel, meter, icon, page } from '../ui.js';
 import { activity, bars, waterfall } from '../charts.js';
-import { headline, subtitle, needsWork } from './incidents.js';
+import { headline, subtitle, needsWork, urgency } from './incidents.js';
 
 export function overview({ params, go, user }) {
   const range = params.get('range') || '24h', body = h('div', {}, loading());
@@ -11,13 +11,13 @@ export function overview({ params, go, user }) {
       const from = since(range);
       const [{ stats, to, system }, { incidents }, { assets }] = await Promise.all([api(`/stats?from=${from}`), api(`/incidents?from=${from}`), api('/assets?kind=host')]);
       const waiting = incidents.filter(needsWork), fresh = waiting.filter((i) => i.alerts.some((a) => a.status === 'open'));
-      const order = [...waiting].sort((a, b) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level) || new Date(b.last_seen) - new Date(a.last_seen));
+      const order = [...waiting].sort(urgency), worst = fresh.filter((i) => i.level === 'critical');
       const levels = Object.fromEntries(stats.open_by_level.map((c) => [c.key, c.count]));
       const risky = assets.filter((a) => a.score > 0).slice(0, 6);
       fill(body,
         h('section', { class: 'lead' },
-          h('div', {}, h('p', { class: 'big' }, fresh.length ? [h('b', { class: 'num' }, count(fresh.length)), ' ', t(fresh.length === 1 ? 'attack is waiting for you' : 'attacks are waiting for you')] : t('Nothing is waiting for you')),
-            h('p', { class: 'dim' }, waiting.length > fresh.length ? `${count(waiting.length - fresh.length)} ${t('more are being investigated')}` : system.stored || stats.events ? `${count(stats.events)} ${t('events checked in this period')}` : '')),
+          h('div', {}, h('p', { class: 'big' }, worst.length ? [h('b', { class: 'num' }, count(worst.length)), ' ', t(worst.length === 1 ? 'critical attack is waiting for you' : 'critical attacks are waiting for you')] : fresh.length ? [h('b', { class: 'num' }, count(fresh.length)), ' ', t(fresh.length === 1 ? 'attack is waiting for you' : 'attacks are waiting for you')] : t('Nothing is waiting for you')),
+            h('p', { class: 'dim' }, worst.length && fresh.length > worst.length ? `${count(fresh.length - worst.length)} ${t('less urgent ones are open as well')}` : waiting.length > fresh.length ? `${count(waiting.length - fresh.length)} ${t('more are being investigated')}` : system.stored || stats.events ? `${count(stats.events)} ${t('events checked in this period')}` : '')),
           h('dl', { class: 'tally' }, [...LEVELS].slice(1).reverse().map((l) => h('a', { href: `#/alerts?status=active&level=${l}` }, h('dt', {}, severity(l)), h('dd', { class: 'num' }, count(levels[l] || 0)))))),
         order.length > 0 && panel(t('Open attacks'), h('a', { class: 'link', href: '#/incidents' }, t('All incidents')), waterfall(order.slice(0, 7).map((i) => ({
           label: h('a', { href: `#/incidents/${i.id}` }, severity(i.level, false), h('span', {}, h('strong', {}, headline(i)), h('small', { class: 'mono' }, subtitle(i)))),

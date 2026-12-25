@@ -2,10 +2,10 @@
 package api
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -24,7 +24,6 @@ import (
 	"nazar/internal/receive"
 	"nazar/internal/ruleset"
 	"nazar/internal/store"
-	"nazar/web"
 )
 
 const (
@@ -45,6 +44,8 @@ type Config struct {
 	OnSetup        func() // runs once the first administrator exists
 	Pin            string // public key of a certificate that no browser knows, for agents to check
 	Downloads      string // directory with nazar programs for other systems
+	MaxBytes       int64  // size at which the oldest events are deleted, shown to administrators
+	Retention      time.Duration
 }
 
 type Server struct {
@@ -74,14 +75,11 @@ func New(cfg Config, st *store.Store) *Server {
 		byIP: auth.NewLimiter(20, 5*time.Minute), byUser: auth.NewLimiter(10, 5*time.Minute), byCode: auth.NewLimiter(5, 5*time.Minute)}
 	s.life, s.end = context.WithCancel(context.Background())
 	mux := http.NewServeMux()
-	static, err := fs.Sub(web.Files, "static")
-	if err != nil {
-		panic(err)
-	}
 	if cfg.WebDir != "" {
-		static = os.DirFS(cfg.WebDir)
+		mux.Handle("GET /", http.FileServerFS(os.DirFS(cfg.WebDir)))
+	} else {
+		mux.HandleFunc("GET /", static)
 	}
-	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("POST /api/v1/ingest", wrap(s.ingest))
 	mux.HandleFunc("POST /api/v1/login", wrap(s.login))
@@ -155,6 +153,7 @@ func New(cfg Config, st *store.Store) *Server {
 	route("GET /api/v1/settings", auth.Admin, s.settings)
 	route("PATCH /api/v1/settings", auth.Admin, s.saveSettings)
 	route("POST /api/v1/settings/webhook/test", auth.Admin, s.testWebhook)
+	route("GET /api/v1/system", auth.Admin, s.system)
 	route("GET /api/v1/stream", auth.Viewer, s.stream)
 	route("GET /api/v1/audit", auth.Admin, s.audit)
 	route("GET /api/v1/tokens", auth.Admin, s.tokens)
@@ -258,6 +257,27 @@ func reply(w http.ResponseWriter, code int, v any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
+	return nil
+}
+
+// send answers with a list, compressed if it is long. That is safe, because the lists hold no
+// session or token, and other sites cannot make a browser ask for them with its cookie.
+func send(w http.ResponseWriter, r *http.Request, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Vary", "Accept-Encoding")
+	if len(b) < 2000 || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Write(b)
+		return nil
+	}
+	h.Set("Content-Encoding", "gzip")
+	gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+	gz.Write(b)
+	gz.Close()
 	return nil
 }
 

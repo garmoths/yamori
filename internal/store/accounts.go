@@ -121,6 +121,7 @@ type Token struct {
 	Heartbeat *time.Time `json:"heartbeat"` // nil if the sender has never given a sign of life
 	LastEvent *time.Time `json:"last_event"`
 	Silent    bool       `json:"silent"` // the missing heartbeat has been reported
+	Version   string     `json:"version"`
 }
 
 func (s *Store) AddToken(ctx context.Context, name, hash string) error {
@@ -138,7 +139,7 @@ func (s *Store) TokenName(ctx context.Context, hash string) (name string, err er
 }
 
 func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT id,name,created,revoked,heartbeat,silent,last_event FROM tokens ORDER BY id DESC`)
+	rows, err := s.r.QueryContext(ctx, `SELECT id,name,created,revoked,heartbeat,silent,last_event,version FROM tokens ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +148,7 @@ func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
 	for rows.Next() {
 		var t Token
 		var c, beat, last int64
-		if err := rows.Scan(&t.ID, &t.Name, &c, &t.Revoked, &beat, &t.Silent, &last); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &c, &t.Revoked, &beat, &t.Silent, &last, &t.Version); err != nil {
 			return nil, err
 		}
 		if beat > 0 {
@@ -165,7 +166,7 @@ func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
 }
 
 // Heartbeat records a sign of life and reports whether the sender had been silent.
-func (s *Store) Heartbeat(ctx context.Context, hash string, at time.Time) (name string, returned bool, err error) {
+func (s *Store) Heartbeat(ctx context.Context, hash, version string, at time.Time) (name string, returned bool, err error) {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return "", false, err
@@ -177,7 +178,7 @@ func (s *Store) Heartbeat(ctx context.Context, hash string, at time.Time) (name 
 	} else if err != nil {
 		return "", false, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE tokens SET heartbeat=?, silent=0 WHERE hash=?`, at.UnixMicro(), hash); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE tokens SET heartbeat=?, silent=0, version=? WHERE hash=?`, at.UnixMicro(), version, hash); err != nil {
 		return "", false, err
 	}
 	return name, returned, tx.Commit()
@@ -245,5 +246,5 @@ func Backup(ctx context.Context, data, to string) error {
 			return err
 		}
 	}
-	return nil
+	return s.SetSetting(ctx, LastBackup, time.Now().UTC().Format(time.RFC3339))
 }

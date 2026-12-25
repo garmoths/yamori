@@ -116,11 +116,11 @@ function start() {
 
 async function refreshBadges() {
   try {
-    const [{ stats }, { incidents: list }] = await Promise.all([api('/stats'), api('/incidents')]);
+    const [{ stats }, { open }] = await Promise.all([api('/stats'), api('/incidents?count=1')]);
     if (!shell) return;
     const set = (el, n) => { el.textContent = n ? count(n) : ''; };
     set(shell.badges.alerts, stats.open_by_level.filter((c) => c.key !== 'informational').reduce((n, c) => n + c.count, 0));
-    set(shell.badges.incidents, list.filter((i) => i.alerts.some((a) => a.status === 'open')).length);
+    set(shell.badges.incidents, open);
   } catch { /* the page itself reports errors */ }
 }
 
