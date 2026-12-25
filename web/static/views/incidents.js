@@ -92,8 +92,8 @@ function network(alerts) {
     const { src_ip: ip, user } = a.entity || {}, host = hostOf(a);
     const chain = [ip && node('address', ip, step), user && node('account', host ? `${user}@${host}` : user, step), host && node('host', host, step)].filter(Boolean);
     for (let i = 1; i < chain.length; i++) {
-      const key = `${chain[i - 1]}\n${chain[i]}`, e = edges.get(key) || { from: chain[i - 1], to: chain[i], level: a.level, first: step, steps: [], titles: new Set() };
-      e.level = worst([e.level, a.level]); e.steps.push(step); e.titles.add(t(a.title)); e.title = [...e.titles].join('\n');
+      const key = `${chain[i - 1]}\n${chain[i]}`, e = edges.get(key) || { from: chain[i - 1], to: chain[i], level: a.level, first: step, steps: [], titles: new Set(), active: false };
+      e.level = worst([e.level, a.level]); e.steps.push(step); e.active ||= active(a); e.titles.add(t(a.title)); e.title = [...e.titles].join('\n');
       edges.set(key, e);
     }
   });
@@ -152,7 +152,7 @@ function one({ path, user, changed }) {
       fill(box,
         h('header', { class: 'head case' }, h('div', {}, h('a', { class: 'link crumb', href: '#/incidents' }, icon('back'), t('Incidents')), h('div', { class: 'title' }, severity(i.level), h('h1', {}, headline(i))), h('p', { class: 'dim mono' }, subtitle(i))),
           h('div', { class: 'group' }, may && [assignPick(people, assignee, user.name, (v) => update({ assignee: v }, t('Assigned'))), statusPick(status, (v) => update({ status: v }, t('Status changed')))], button(t('Report'), { onclick: () => download(i) }, 'download'))),
-        h('ol', { class: 'chain', 'aria-label': t('Stages of the attack') }, stages.map((s) => h('li', { class: i.stages.includes(s) ? 'on' : null }, h('span', {}, stageName(s))))),
+        h('ol', { class: 'chain', 'aria-label': t('Stages of the attack') }, stages.map((s, k) => h('li', { class: i.stages.includes(s) ? 'on' : null, style: { '--n': k } }, h('span', {}, stageName(s))))),
         h('div', { class: 'case-grid' },
           h('div', {}, panel(t('How it happened'), h('span', { class: 'dim num' }, `${stamp(i.first_seen)}, ${t('lasted')} ${span(new Date(i.last_seen) - new Date(i.first_seen))}`),
             net, h('div', { class: 'player' }, play, slider, now), steps),

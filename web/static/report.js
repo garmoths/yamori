@@ -1,4 +1,5 @@
 import { t, lang } from './i18n.js';
+import { NAME } from './brand.js';
 
 // Log lines are written by attackers. Inline values lose backticks and line breaks, and
 // evidence goes into a fence longer than any run of backticks inside it, so no log line can
@@ -50,6 +51,6 @@ export function report(incident, evidence, stamp, history = []) {
   }
   const said = history.filter((e) => e.kind === 'comment');
   if (said.length) lines.push(`## ${tr ? 'Notlar' : 'Notes'}`, '', ...said.flatMap((e) => [`${stamp(e.time)} ${code(e.actor)}`, '', fence(e.text), '']));
-  lines.push(tr ? 'Bu rapor Nazar kurallarının bulduklarını gösterir. Kuralların görmediği adımlar olabilir.' : 'This report shows what the Nazar rules found. There may be steps they did not see.', '');
+  lines.push(tr ? `Bu rapor ${NAME} kurallarının bulduklarını gösterir. Kuralların görmediği adımlar olabilir.` : `This report shows what the ${NAME} rules found. There may be steps they did not see.`, '');
   return lines.join('\n');
 }

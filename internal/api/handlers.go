@@ -209,7 +209,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request, _ store.User) err
 	p := &s.pipe.Stats
 	return reply(w, http.StatusOK, map[string]any{"stats": st, "from": from, "to": to, "system": map[string]any{
 		"accepted": p.Accepted.Load(), "rejected": p.Rejected.Load(), "stored": p.Stored.Load(), "failed": p.Failed.Load(),
-		"queue": s.pipe.Depth(), "evicted": s.pipe.Detector().Evicted(), "uptime_seconds": int(time.Since(s.started).Seconds())}})
+		"queue": s.pipe.Depth(), "version": build.Number, "evicted": s.pipe.Detector().Evicted(), "uptime_seconds": int(time.Since(s.started).Seconds())}})
 }
 
 func (s *Server) mutes(w http.ResponseWriter, r *http.Request, _ store.User) error {

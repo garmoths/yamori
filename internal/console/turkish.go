@@ -65,7 +65,7 @@ var turkish = map[string]string{
 	"Run this on the other server within an hour:":                           "Bir saat içinde diğer sunucuda şunu çalıştır:",
 	"Sending %s to %s. Stop with Ctrl-C.":                                    "%s kayıtları %s adresine gönderiliyor. Durdurmak için Ctrl-C.",
 	"This machine now sends its logs to %s:":                                 "Bu makine artık kayıtlarını %s adresine gönderiyor:",
-	"Nazar was removed.":                                                     "Nazar kaldırıldı.",
+	"%s was removed.":                                                        "%s kaldırıldı.",
 	"The data in %s was kept.":                                               "%s içindeki veriler silinmedi.",
 	Running: `
 Nazar çalışıyor. Tarayıcıda aç:

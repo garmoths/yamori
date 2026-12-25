@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"nazar/internal/build"
 	"nazar/internal/detect"
 	"nazar/internal/event"
 	"nazar/internal/sigma"
@@ -72,7 +73,7 @@ func TestTurkish(t *testing.T) {
 	for _, l := range sigma.Levels {
 		check(strings.ToUpper(l[:1]) + l[1:])
 	}
-	if got := p.T("Brute Force Against Nazar"); got != "Nazar'a şifre tahmini saldırısı" {
+	if got := p.T("Brute Force Against Nazar"); got != build.Name+" girişinde şifre tahmini saldırısı" {
 		t.Errorf("%q", got)
 	}
 	if got := strings.TrimSpace(p.Level("critical")); got != "KRİTİK" {

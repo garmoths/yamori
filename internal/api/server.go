@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,7 +75,7 @@ func New(cfg Config, st *store.Store) *Server {
 	s.life, s.end = context.WithCancel(context.Background())
 	mux := http.NewServeMux()
 	if cfg.WebDir != "" {
-		mux.Handle("GET /", http.FileServerFS(os.DirFS(cfg.WebDir)))
+		mux.Handle("GET /", fromDisk(cfg.WebDir))
 	} else {
 		mux.HandleFunc("GET /", static)
 	}

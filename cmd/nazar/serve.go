@@ -210,7 +210,7 @@ func listenUntil(ctx context.Context, o options) error {
 		go ms.Serve(mln)
 	}
 	if cfg.SetupCode != "" {
-		fmt.Printf("\nNo users yet. Open Nazar in a browser and create the first administrator with this setup code: %s\n\n", cfg.SetupCode)
+		fmt.Printf("\nNo users yet. Open %s in a browser and create the first administrator with this setup code: %s\n\n", build.Name, cfg.SetupCode)
 	}
 	slog.Info("listening", "version", build.Number, "addr", ln.Addr().String(), "rules", len(engine.Rules), "correlations", len(engine.Correlations))
 	if cfg.Pin != "" {

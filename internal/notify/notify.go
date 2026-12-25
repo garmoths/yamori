@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"nazar/internal/build"
 	"nazar/internal/detect"
 	"nazar/internal/sigma"
 )
@@ -110,7 +111,7 @@ func (w *Webhook) Run(ctx context.Context) {
 
 // Test sends a message at once and reports whether it arrived.
 func (w *Webhook) Test(ctx context.Context) error {
-	return w.post(ctx, payload("Nazar: test message. New alerts will appear here."))
+	return w.post(ctx, payload(build.Name+": test message. New alerts will appear here."))
 }
 
 // payload is read by Slack and Mattermost ("text") and by Discord ("content").
@@ -167,7 +168,7 @@ func message(batch []detect.Alert) string {
 		return slices.Index(sigma.Levels, b.Level) - slices.Index(sigma.Levels, a.Level)
 	})
 	var b strings.Builder
-	fmt.Fprintf(&b, "Nazar: %d new alert", len(batch))
+	fmt.Fprintf(&b, "%s: %d new alert", build.Name, len(batch))
 	if len(batch) > 1 {
 		b.WriteByte('s')
 	}

@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/term"
 
+	"nazar/internal/build"
 	"nazar/internal/event"
 	"nazar/internal/sigma"
 	"nazar/internal/store"
@@ -190,7 +191,7 @@ func (s *screen) draw(w, h int) []string {
 	if !s.online {
 		state, look = "○ "+s.T("no connection"), Bad
 	}
-	left, right := " Nazar  "+Clean(s.name)+"  ", s.summary()+" "
+	left, right := " "+build.Name+"  "+Clean(s.name)+"  ", s.summary()+" "
 	pad := max(0, w-Width(left)-Width(state)-Width(right))
 	head := s.Paint(Fit(left, min(w, Width(left))), Bold) + s.Paint(state, look)
 	if Width(left)+Width(state)+Width(right) <= w {

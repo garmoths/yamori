@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"nazar/internal/build"
 )
 
 const (
@@ -106,7 +108,7 @@ func (k *Keeper) Certificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return nil, err
 	}
 	name, _ := os.Hostname()
-	c := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Nazar"}, NotBefore: k.now().Add(-time.Hour), NotAfter: k.now().Add(valid),
+	c := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: build.Name}, NotBefore: k.now().Add(-time.Hour), NotAfter: k.now().Add(valid),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true, DNSNames: []string{"localhost"}}
 	if name != "" && len(name) < 64 {
 		c.DNSNames = append(c.DNSNames, name)

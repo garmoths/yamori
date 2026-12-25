@@ -68,6 +68,10 @@
 
 **No frontend framework.** Log lines are written by attackers and shown in the browser. All text goes through DOM text nodes, and the content security policy allows no inline script or style. There are no third-party frontend packages to audit.
 
+**Colour means danger.** The interface is black, white and grey, and only severity and state have a colour, so one critical alert stands out on a full page. Severity is also shown by the number of lights, for people who cannot tell the colours apart. Charts and the logo are dots on a canvas (`web/static/dots.js`); movement uses the browser's own view transitions and animations (`web/static/motion.js`) and stops when the system asks for less motion.
+
+**The name is data.** `build.Name` is written into the pages by the server and read by `web/static/brand.js`. The logo is drawn from its letters. No Turkish text puts an ending on the name, because endings depend on its vowels, and a test keeps it that way. The command, the service and the settings are called `nazar` and stay so until they are renamed on purpose, since installed machines depend on them.
+
 ## Threat model
 
 | Threat | Defence |

@@ -18,6 +18,7 @@ import (
 
 	"nazar/deploy"
 	"nazar/internal/auth"
+	"nazar/internal/build"
 	"nazar/internal/client"
 	"nazar/internal/console"
 	"nazar/internal/logs"
@@ -486,7 +487,7 @@ func (m machine) uninstall() error {
 			return err
 		}
 	}
-	say("Nazar was removed.")
+	say("%s was removed.", build.Name)
 	for _, p := range []string{serverData, "/var/backups/nazar"} {
 		if _, err := os.Stat(m.path(p)); err == nil {
 			say("The data in %s was kept.", p)

@@ -1,4 +1,4 @@
-// Package build says which version of Nazar this is.
+// Package build holds the name and the version of the program.
 package build
 
 import (
@@ -7,8 +7,13 @@ import (
 	"sync"
 )
 
+// Name is what people see in the interface: change it here and the pages, the logo and the
+// icon follow. The command, the settings and the service keep their name. Write letters
+// that have a special capital form as capitals, for example "SEZGİ".
+const Name = "Nazar"
+
 // Number is raised with every release. CHANGELOG.md names what changed.
-const Number = "0.9.0"
+const Number = "0.10.0"
 
 // Commit returns the start of the revision this program was built from, or "".
 var Commit = sync.OnceValue(func() string {

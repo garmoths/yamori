@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { h, svg, fill, cap, STATUSES, RANGES } from './lib.js';
+import { glide } from './motion.js';
 
 // Icons are drawn on a 16 px grid with one stroke width.
 const ICONS = {
@@ -13,13 +14,17 @@ const ICONS = {
   play: 'M5 3l8 5-8 5z', pause: 'M5 3.500v9M11 3.500v9', download: 'M8 2v8M4.800 7L8 10.200 11.200 7M3 13.500h10', copy: 'M5.500 5.500h8v8h-8zM10.500 5.500v-3h-8v8h3', theme: 'M8 2.500v11a5.500 5.500 0 000-11zM8 13.500a5.500 5.500 0 010-11',
   host: 'M2 3h12v7.500H2zM5.500 13.500h5M8 10.500v3', account: 'M8 8a2.700 2.700 0 100-5.400A2.700 2.700 0 008 8zM3 13.800c0-2.700 2.200-4 5-4s5 1.300 5 4', address: 'M8 14.200a6.200 6.200 0 100-12.400 6.200 6.200 0 000 12.400zM1.800 8h12.400M8 1.800c2 2 2.600 4 2.600 6.200S10 12.200 8 14.200C6 12.200 5.400 10.200 5.400 8S6 3.800 8 1.800',
   connections: 'M6.500 9.500l3-3M7 4.500l1.300-1.300a2.800 2.800 0 014 4L11 8.500M9 11.500l-1.300 1.300a2.800 2.800 0 01-4-4L5 7.500',
-  save: 'M4 2h8v12l-4-3-4 3z', keyboard: 'M1.500 4h13v8.500h-13zM4 6.800h.01M7 6.800h.01M10 6.800h.01M12.500 6.800h.01M5 9.800h6',
+  out: 'M6.500 2.500h-4v11h4M6.500 8h7.500M11 5l3 3-3 3', save: 'M4 2h8v12l-4-3-4 3z', keyboard: 'M1.500 4h13v8.500h-13zM4 6.800h.01M7 6.800h.01M10 6.800h.01M12.500 6.800h.01M5 9.800h6',
 };
-export const icon = (name) => svg('svg', { class: 'icon', viewBox: '0 0 16 16', 'aria-hidden': 'true' }, svg('path', { d: ICONS[name] }));
+export const icon = (name) => svg('svg', { class: 'icon', viewBox: '0 0 16 16', 'aria-hidden': 'true' }, svg('path', { d: ICONS[name], pathLength: 1 }));
 
-export const problem = (e) => h('p', { class: 'error', role: 'alert' }, e.message);
+// problem says what went wrong. A page that could not reach the server offers another try,
+// and app.js makes one by itself when the connection is back.
+export const problem = (e) => e.status === 0
+  ? h('div', { class: 'empty unreachable', role: 'alert' }, h('p', {}, e.message), button(t('Try again'), { onclick: () => dispatchEvent(new Event('retry')) }))
+  : h('p', { class: 'error pad', role: 'alert' }, e.message);
 export const empty = (title, hint, action) => h('div', { class: 'empty' }, h('p', {}, title), hint && h('p', { class: 'dim' }, hint), action);
-export const loading = () => h('div', { class: 'loading', role: 'status' }, h('span', { class: 'sr' }, t('Loading')), h('i'), h('i'), h('i'));
+export const loading = () => h('div', { class: 'loading', role: 'status' }, h('span', { class: 'sr' }, t('Loading')), Array.from({ length: 27 }, (_, i) => h('i', { style: { '--n': i % 9 + Math.floor(i / 9) } })));
 
 export function button(label, props = {}, name) {
   const { class: cls = '', ...rest } = props;
@@ -36,8 +41,8 @@ export const ranges = (current, choose) => tabs(Object.keys(RANGES).map((r) => [
 // tabs is a pill switch. It is a radio group rather than ARIA tabs because the choices
 // change what is loaded instead of switching between panels that exist already.
 export function tabs(items, current, choose, label) {
-  return h('div', { class: 'pills', role: 'group', 'aria-label': label }, items.map(([id, text, n]) =>
-    h('button', { type: 'button', 'aria-pressed': String(id === current), onclick: () => choose(id) }, text, n !== undefined && h('span', { class: 'num' }, n))));
+  return glide(h('div', { class: 'pills', role: 'group', 'aria-label': label }, items.map(([id, text, n]) =>
+    h('button', { type: 'button', 'aria-pressed': String(id === current), onclick: () => choose(id) }, text, n !== undefined && h('span', { class: 'num' }, n)))), label);
 }
 
 export const avatar = (name) => h('span', { class: 'avatar', title: name || t('Nobody'), 'aria-label': name || t('Nobody') }, name ? name.slice(0, 2).toUpperCase() : '–');
@@ -66,8 +71,8 @@ export function ask(title, text, action) {
 
 export function copyButton(text, label = t('Copy')) {
   const b = button(label, { onclick: async () => {
-    try { await navigator.clipboard.writeText(text); fill(b, icon('check'), h('span', {}, t('Copied'))); } catch { fill(b, icon('close'), h('span', {}, t('Not copied'))); }
-    setTimeout(() => fill(b, icon('copy'), h('span', {}, label)), 1800);
+    try { await navigator.clipboard.writeText(text); fill(b, icon('check'), h('span', {}, t('Copied'))); b.classList.add('did'); } catch { fill(b, icon('close'), h('span', {}, t('Not copied'))); }
+    setTimeout(() => { b.classList.remove('did'); fill(b, icon('copy'), h('span', {}, label)); }, 1800);
   } }, 'copy');
   return b;
 }

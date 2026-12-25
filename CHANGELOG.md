@@ -1,5 +1,18 @@
 # Changes
 
+## 0.10.0 (2026-12-25)
+
+A new interface, and a name that can be changed in one place.
+
+- New header with a menu per section, new footer with the last hour, new sign-in page, and a bar at the bottom on phones
+- Colour now only means danger or state. Everything else is black, white and grey
+- Charts, large numbers and the logo are drawn as a board of lights. The overview shows events and alerts on one time axis
+- Movement shows what changed: pages slide in the direction of the menu, rows move to their new place, numbers roll. People who ask their system for less motion see none of it
+- The name comes from `build.Name`: pages, logo, icon, messages, reports, the terminal and authenticator apps follow it
+- When the server cannot be reached, pages say so and load again by themselves once it is back
+- Fixed: a dialog stayed open when the page behind it changed
+- Fixed: selecting an alert with the keyboard lost the place in the list
+
 ## 0.9.0 (2026-12-25)
 
 The first numbered version. It is complete enough to use, but has not yet run on a real production server.

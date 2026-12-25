@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 globalThis.localStorage = { getItem: () => 'tr', setItem() {} };
 globalThis.document = { documentElement: {} };
-const { translated, keys } = await import('./static/i18n.js');
+const i18n = await import('./static/i18n.js'), { translated, keys } = i18n;
 
 const dir = new URL('./static/', import.meta.url);
 const files = [...readdirSync(dir), ...readdirSync(new URL('views/', dir)).map((f) => `views/${f}`)].filter((f) => f.endsWith('.js') && f !== 'i18n.js');
@@ -45,4 +45,12 @@ test('every module parses', () => {
     const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(new URL(f, dir)), encoding: 'utf8' });
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
   }
+});
+
+test('the name of the product can change', () => {
+  // Turkish endings depend on the vowels of a word, so none may follow the name.
+  const { t } = i18n;
+  assert.deepEqual(keys.map(t).filter((x) => /Nazar['’]/.test(x)), []);
+  const code = files.filter((f) => f !== 'brand.js').map((f) => [f, readFileSync(new URL(f, dir), 'utf8').replace(/\/\/.*$/gm, '').replace(/\bt\('(?:[^'\\]|\\.)*'\)/g, '')]);
+  assert.deepEqual(code.filter(([, c]) => /Nazar/.test(c)).map(([f]) => f), []);
 });

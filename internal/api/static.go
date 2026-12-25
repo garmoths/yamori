@@ -5,14 +5,17 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"html"
 	"io/fs"
 	"mime"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
 
+	"nazar/internal/build"
 	"nazar/web"
 )
 
@@ -32,6 +35,7 @@ var assets = sync.OnceValue(func() map[string]asset {
 		if err != nil {
 			return err
 		}
+		b = named(p, b)
 		sum := sha256.Sum256(b)
 		a := asset{plain: b, kind: mime.TypeByExtension(path.Ext(p)), tag: hex.EncodeToString(sum[:12])}
 		var z bytes.Buffer
@@ -50,6 +54,37 @@ var assets = sync.OnceValue(func() map[string]asset {
 	out["/"] = out["/index.html"]
 	return out
 })
+
+// named writes the name of the product into a page.
+func named(file string, b []byte) []byte {
+	if path.Ext(file) != ".html" {
+		return b
+	}
+	return bytes.ReplaceAll(b, []byte("{{name}}"), []byte(html.EscapeString(build.Name)))
+}
+
+// fromDisk serves the interface from a directory, for work on it.
+func fromDisk(dir string) http.Handler {
+	files := http.FileServerFS(os.DirFS(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "" {
+			name = "index.html"
+		}
+		if path.Ext(name) != ".html" {
+			w.Header().Set("Cache-Control", "no-cache")
+			files.ServeHTTP(w, r)
+			return
+		}
+		b, err := fs.ReadFile(os.DirFS(dir), name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(named(name, b))
+	})
+}
 
 // static serves the interface. Browsers keep the files and only ask whether they changed.
 func static(w http.ResponseWriter, r *http.Request) {

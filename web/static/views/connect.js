@@ -1,3 +1,4 @@
+import { NAME } from '../brand.js';
 import { t, lang } from '../i18n.js';
 import { h, fill, api, ago, stamp, toast } from '../lib.js';
 import { problem, loading, empty, page, panel, button, dialog, ask, copyButton, field } from '../ui.js';
@@ -27,8 +28,8 @@ function addFrame(done) {
     const { frames } = await api('/settings'), origin = new URL(site.value).origin;
     if (!frames.split(' ').includes(origin)) await api('/settings', { method: 'PATCH', body: { frames: `${frames} ${origin}`.trim() } });
     const src = `${here()}/widget.html#${new URLSearchParams({ key: await newKey(name.value, 'status'), lang })}`;
-    return [h('p', {}, t('This is how it will look:')), h('iframe', { class: 'preview', src, title: 'Nazar' }),
-      snippet(t('Paste this into a page of your panel'), `<iframe src="${src}" title="Nazar" width="360" height="310" style="border:1px solid #ddd;border-radius:8px"></iframe>`, t('Whoever sees the page can read the key. It gives only these numbers and titles: no addresses, no accounts, no log lines.'))];
+    return [h('p', {}, t('This is how it will look:')), h('iframe', { class: 'preview', src, title: NAME }),
+      snippet(t('Paste this into a page of your panel'), `<iframe src="${src}" title="${NAME}" width="360" height="310" style="border:1px solid #ddd;border-radius:8px"></iframe>`, t('Whoever sees the page can read the key. It gives only these numbers and titles: no addresses, no accounts, no log lines.'))];
   }, done);
 }
 
@@ -51,7 +52,7 @@ function addLogins(done) {
       snippet(t('Token, shown only now'), token, t('Store it as NAZAR_TOKEN on the server of your panel.')),
       snippet('PHP', `function nazar_login(string $user, bool $ok): void {\n    $event = ['logsource' => ['product' => 'app', 'service' => 'auth'], 'time' => gmdate('c'), 'action' => 'login',\n        'outcome' => $ok ? 'success' : 'failure', 'user' => $user, 'src_ip' => $_SERVER['REMOTE_ADDR'], 'message' => 'panel login'];\n    $c = curl_init('${url}');\n    curl_setopt_array($c, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($event), CURLOPT_TIMEOUT => 2, CURLOPT_RETURNTRANSFER => true,\n        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . getenv('NAZAR_TOKEN')]]);\n    curl_exec($c);\n}`),
       snippet('Node.js', `export const nazarLogin = (user, ok, ip) => fetch('${url}', {\n  method: 'POST', signal: AbortSignal.timeout(2000), headers: { Authorization: \`Bearer \${process.env.NAZAR_TOKEN}\` },\n  body: JSON.stringify({ logsource: { product: 'app', service: 'auth' }, time: new Date().toISOString(), action: 'login',\n    outcome: ok ? 'success' : 'failure', user, src_ip: ip, message: 'panel login' }),\n}).catch(() => {});`),
-      snippet('Python', `import json, os, urllib.request\nfrom datetime import datetime, timezone\n\ndef nazar_login(user, ok, ip):\n    event = {"logsource": {"product": "app", "service": "auth"}, "time": datetime.now(timezone.utc).isoformat(), "action": "login",\n             "outcome": "success" if ok else "failure", "user": user, "src_ip": ip, "message": "panel login"}\n    req = urllib.request.Request("${url}", json.dumps(event).encode(),\n                                 {"Authorization": "Bearer " + os.environ["NAZAR_TOKEN"]})\n    try:\n        urllib.request.urlopen(req, timeout=2).close()\n    except OSError:\n        pass  # a login must work even if Nazar does not`)];
+      snippet('Python', `import json, os, urllib.request\nfrom datetime import datetime, timezone\n\ndef nazar_login(user, ok, ip):\n    event = {"logsource": {"product": "app", "service": "auth"}, "time": datetime.now(timezone.utc).isoformat(), "action": "login",\n             "outcome": "success" if ok else "failure", "user": user, "src_ip": ip, "message": "panel login"}\n    req = urllib.request.Request("${url}", json.dumps(event).encode(),\n                                 {"Authorization": "Bearer " + os.environ["NAZAR_TOKEN"]})\n    try:\n        urllib.request.urlopen(req, timeout=2).close()\n    except OSError:\n        pass  # a login must work even if this server does not`)];
   }, done);
 }
 

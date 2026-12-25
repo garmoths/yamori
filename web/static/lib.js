@@ -38,7 +38,7 @@ export class ApiError extends Error {
 export async function api(path, { method = 'GET', body, signal } = {}) {
   const res = await fetch('/api/v1' + path, {
     method, signal, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
-  });
+  }).catch((e) => { throw e.name === 'AbortError' ? e : new ApiError(0, t('The server cannot be reached.')); });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && !['/login', '/setup'].includes(path)) dispatchEvent(new Event('signed-out'));
@@ -79,8 +79,8 @@ export const active = (a) => a.status === 'open' || a.status === 'investigating'
 
 export function severity(level, label = true) {
   const n = LEVELS.indexOf(level);
-  const bars = [1, 2, 3, 4].map((i) => svg('rect', { x: (i - 1) * 4, y: 12 - i * 3, width: 3, height: i * 3, rx: .5, class: i <= Math.max(1, n) ? 'on' : null }));
-  return h('span', { class: `sev sev-${level}`, title: label ? null : t(cap(level)) }, svg('svg', { viewBox: '0 0 15 12', 'aria-hidden': 'true' }, bars),
+  const lights = [1, 2, 3, 4].map((i) => svg('circle', { cx: i * 6 - 3, cy: 3, r: 2.3, class: i <= Math.max(1, n) ? 'on' : null }));
+  return h('span', { class: `sev sev-${level}`, title: label ? null : t(cap(level)) }, svg('svg', { viewBox: '0 0 24 6', 'aria-hidden': 'true' }, lights),
     h('span', { class: label ? null : 'sr' }, t(cap(level))));
 }
 
@@ -108,10 +108,11 @@ export const techniquesOf = (tags) => (tags || []).filter((x) => /^attack\.t\d/i
 export const techniqueName = (id) => (TECHNIQUES[id] ? t(TECHNIQUES[id]) : '');
 
 export function toast(title, detail, action) {
-  const close = () => { clearTimeout(timer); el.remove(); };
-  const el = h('div', { class: 'toast' }, h('strong', {}, title), h('span', { class: 'dim' }, detail || ''),
-    action && h('button', { class: 'btn', onclick: () => { close(); action.run(); } }, action.label));
-  const timer = setTimeout(close, 7000);
   const box = document.getElementById('toasts');
-  box.replaceChildren(el);
+  const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 220); };
+  const el = h('div', { class: 'toast', onanimationend: (e) => { if (e.animationName === 'timeout') close(); } }, h('i', { class: 'time' }), h('strong', {}, title), h('span', { class: 'dim' }, detail || ''),
+    action && h('button', { class: 'btn', onclick: () => { close(); action.run(); } }, action.label));
+  // The bar runs out in seven seconds and stops while the pointer is on the message.
+  box.append(el);
+  while (box.children.length > 3) box.firstChild.remove();
 }

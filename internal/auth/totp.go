@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/url"
 	"time"
+
+	"nazar/internal/build"
 )
 
 const totpStep = 30 // seconds, the only value every authenticator app supports
@@ -55,5 +57,5 @@ func CheckTOTP(secret, code string, now time.Time) (step int64, ok bool) {
 
 // TOTPURL is what an authenticator app reads from the QR code.
 func TOTPURL(user, secret string) string {
-	return "otpauth://totp/Nazar:" + url.PathEscape(user) + "?" + url.Values{"secret": {secret}, "issuer": {"Nazar"}}.Encode()
+	return "otpauth://totp/" + url.PathEscape(build.Name) + ":" + url.PathEscape(user) + "?" + url.Values{"secret": {secret}, "issuer": {build.Name}}.Encode()
 }

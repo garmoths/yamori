@@ -20,7 +20,7 @@ const KINDS = {
 
 function unit(address, args) {
   return `[Unit]
-Description=Nazar log agent
+Description=Log agent
 After=network-online.target
 Wants=network-online.target
 

@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/term"
 
+	"nazar/internal/build"
 	"nazar/internal/detect"
 	"nazar/web"
 )
@@ -31,10 +32,10 @@ func NewPrinter(out *os.File) Printer {
 
 // T translates fixed text, rule titles and rule descriptions.
 func (p Printer) T(s string) string {
-	if !p.Turkish {
-		return s
+	if p.Turkish {
+		s = cmp.Or(turkish[s], web.Turkish()[s], s)
 	}
-	return cmp.Or(turkish[s], web.Turkish()[s], s)
+	return strings.ReplaceAll(s, "Nazar", build.Name)
 }
 
 // Clean makes text from logs safe to print. Attackers write some of it, and escape sequences
