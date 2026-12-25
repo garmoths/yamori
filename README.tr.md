@@ -1,4 +1,9 @@
-<img src="docs/logo.svg" alt="" width="96">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/gecko-dark.webp">
+    <img src="docs/gecko-light.webp" alt="Karakterlerden oluşan, yürüyen bir gecko" width="460">
+  </picture>
+</p>
 
 # Yamori
 
@@ -8,20 +13,9 @@ Yamori (家守), Japonya'da evlerin duvarlarında yaşayan küçük gekonun adı
 
 Yamori, sunucuların ve ağ cihazlarının kayıtlarını toplayıp saldırıları bulan bir güvenlik izleme programıdır (SIEM). Birbiriyle ilgili alarmları tek bir saldırı hikâyesinde birleştirir: saldırgan nereden girdi, hangi hesabı ele geçirdi, hangi makineye geçti. Tek dosyadan oluşur; ayrı bir veritabanı ya da servis istemez.
 
-![İlk şifre denemesinden AWS hesabına kadar tek bir saldırı](docs/screens/tr/incident.webp)
+![İlk şifre denemesinden AWS hesabına kadar tek bir saldırı](docs/incident-tr.webp)
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screens/tr/overview.webp" alt="Genel bakış"><br><b>Genel bakış</b><br>Şu an seni bekleyenler ve son bir günün özeti.</td>
-    <td width="50%" valign="top"><img src="docs/screens/tr/assets.webp" alt="Varlıklar"><br><b>Varlıklar</b><br>Makineler, hesaplar ve adresler, riske göre sıralı.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screens/tr/coverage.webp" alt="Kapsam"><br><b>Kapsam</b><br>Kuralların hangi saldırı tekniklerini görebildiği.</td>
-    <td width="50%" valign="top"><img src="docs/screens/tr/search.webp" alt="Olaylar"><br><b>Olaylar</b><br>Saklanan bütün kayıtlarda arama.</td>
-  </tr>
-</table>
-
-Görüntüler demodan, kayıtlar taklit. Koyu tema da var.
+Görüntü demodan, kayıtlar taklit. Koyu tema da var.
 
 ## Neden
 
