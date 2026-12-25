@@ -29,7 +29,7 @@ function addFrame(done) {
     if (!frames.split(' ').includes(origin)) await api('/settings', { method: 'PATCH', body: { frames: `${frames} ${origin}`.trim() } });
     const src = `${here()}/widget.html#${new URLSearchParams({ key: await newKey(name.value, 'status'), lang })}`;
     return [h('p', {}, t('This is how it will look:')), h('iframe', { class: 'preview', src, title: NAME }),
-      snippet(t('Paste this into a page of your panel'), `<iframe src="${src}" title="${NAME}" width="360" height="310" style="border:1px solid #ddd;border-radius:8px"></iframe>`, t('Whoever sees the page can read the key. It gives only these numbers and titles: no addresses, no accounts, no log lines.'))];
+      snippet(t('Paste this into a page of your panel'), `<iframe src="${src}" title="${NAME}" width="360" height="340" style="border:1px solid #ddd;border-radius:8px"></iframe>`, t('Whoever sees the page can read the key. It gives only these numbers and titles: no addresses, no accounts, no log lines.'))];
   }, done);
 }
 
