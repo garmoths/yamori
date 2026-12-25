@@ -63,6 +63,8 @@ type Server struct {
 	requireMFA           atomic.Bool
 	frames               atomic.Pointer[string] // sites that may show the widget
 	hook                 atomic.Pointer[webhook]
+	hooks                sync.WaitGroup // running notifiers
+	halfway              halfway
 	syslog               *receive.Receiver // nil when not listening
 	life                 context.Context   // ends with Shutdown
 	end                  context.CancelFunc
@@ -79,7 +81,7 @@ func New(cfg Config, st *store.Store) *Server {
 	} else {
 		mux.HandleFunc("GET /", static)
 	}
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/v1/ingest", wrap(s.ingest))
 	mux.HandleFunc("POST /api/v1/login", wrap(s.login))
 	mux.HandleFunc("POST /api/v1/heartbeat", wrap(s.heartbeat))
@@ -394,6 +396,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	if u.MFA {
 		if in.Code == "" {
+			if err := s.store.Audit(r.Context(), u.Name, "login.password", "", "", ip); err != nil {
+				return err
+			}
+			s.halfway.begin(ip+"|"+name, halfwayTime, func() { s.observeLogin(u.Name, ip, "unfinished") })
 			return reply(w, http.StatusUnauthorized, map[string]any{"error": "enter the code from your authenticator app", "mfa": true})
 		}
 		if ok, err := s.checkCode(r, u, in.Code); err != nil {
@@ -408,6 +414,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		s.byCode.Reset(strconv.FormatInt(u.ID, 10))
 	}
 	s.byUser.Reset(ip + "|" + name)
+	s.halfway.end(ip + "|" + name)
 	s.observeLogin(u.Name, ip, "success")
 	tok := auth.NewToken("")
 	if err := errors.Join(s.store.AddSession(r.Context(), auth.HashToken(tok), u.ID, time.Now().Add(sessionTTL)),
@@ -416,6 +423,45 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.setCookie(w, tok, int(sessionTTL.Seconds()))
 	return s.me(w, r, u)
+}
+
+// halfwayTime is how long someone may look for the phone after the password was right.
+const halfwayTime = 5 * time.Minute
+
+// halfway remembers sign-ins with the right password whose second step is still missing. If it
+// never comes, the password is probably known to someone else.
+type halfway struct {
+	mu      sync.Mutex
+	waiting map[string]*time.Timer
+}
+
+func (h *halfway) begin(key string, wait time.Duration, report func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.waiting[key] != nil || len(h.waiting) >= 1000 {
+		return
+	}
+	if h.waiting == nil {
+		h.waiting = map[string]*time.Timer{}
+	}
+	h.waiting[key] = time.AfterFunc(wait, func() {
+		h.mu.Lock()
+		_, open := h.waiting[key]
+		delete(h.waiting, key)
+		h.mu.Unlock()
+		if open {
+			report()
+		}
+	})
+}
+
+func (h *halfway) end(key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if t := h.waiting[key]; t != nil {
+		t.Stop()
+		delete(h.waiting, key)
+	}
 }
 
 // observeLogin feeds Yamori's own sign-ins to the detection pipeline.

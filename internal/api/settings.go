@@ -59,14 +59,23 @@ func (s *Server) useWebhook(address, level string) error {
 		if err != nil {
 			return err
 		}
-		ctx, stop := context.WithCancel(s.life)
+		ctx, stop := context.WithCancel(context.Background())
 		next = &webhook{w, stop}
-		go w.Run(ctx)
+		s.hooks.Go(func() { w.Run(ctx) })
 	}
 	if old := s.hook.Swap(next); old != nil {
 		old.stop()
 	}
 	return nil
+}
+
+// FinishNotifications sends what is still waiting. It must run after the pipeline was closed,
+// because that can raise the last alerts.
+func (s *Server) FinishNotifications() {
+	if h := s.hook.Swap(nil); h != nil {
+		h.stop()
+	}
+	s.hooks.Wait()
 }
 
 type settingsView struct {

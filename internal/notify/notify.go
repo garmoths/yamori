@@ -25,6 +25,7 @@ const (
 	queueSize = 1000
 	maxListed = 10
 	maxKnown  = 10_000
+	lastTry   = 5 * time.Second // for what is still waiting when the program ends
 )
 
 // Webhook collects alerts for a short time and posts them as one message, so that an
@@ -70,7 +71,7 @@ func (w *Webhook) Add(alerts []detect.Alert) {
 	}
 }
 
-// Run delivers until ctx ends.
+// Run delivers until ctx ends, and then what is still waiting, for at most lastTry.
 func (w *Webhook) Run(ctx context.Context) {
 	known := map[string]bool{} // alerts are published again when their counter grows
 	for {
@@ -86,11 +87,10 @@ func (w *Webhook) Run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-			return
 		case a := <-w.queue:
 			take(a)
 		}
-		if len(batch) == 0 {
+		if len(batch) == 0 && ctx.Err() == nil {
 			continue
 		}
 		timer := time.After(w.wait)
@@ -102,10 +102,23 @@ func (w *Webhook) Run(ctx context.Context) {
 			case <-timer:
 				break collect
 			case <-ctx.Done():
-				return
+				break collect
 			}
 		}
-		w.deliver(ctx, batch)
+		if ctx.Err() == nil && w.deliver(ctx, batch) {
+			batch = nil
+		}
+		if ctx.Err() != nil {
+			for len(w.queue) > 0 {
+				take(<-w.queue)
+			}
+			if len(batch) > 0 {
+				last, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastTry)
+				w.deliver(last, batch)
+				cancel()
+			}
+			return
+		}
 	}
 }
 
@@ -120,20 +133,23 @@ func payload(text string) []byte {
 	return b
 }
 
-func (w *Webhook) deliver(ctx context.Context, batch []detect.Alert) {
+func (w *Webhook) deliver(ctx context.Context, batch []detect.Alert) bool {
 	body := payload(message(batch))
 	var err error
 	for i := range 4 {
-		if err = w.post(ctx, body); err == nil || ctx.Err() != nil {
-			return
+		if err = w.post(ctx, body); err == nil {
+			return true
 		}
 		select {
 		case <-ctx.Done():
-			return
 		case <-time.After(w.retry << i):
+		}
+		if ctx.Err() != nil {
+			break
 		}
 	}
 	slog.Error("notification not delivered", "alerts", len(batch), "err", err)
+	return false
 }
 
 func (w *Webhook) post(ctx context.Context, body []byte) error {

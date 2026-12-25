@@ -1,5 +1,34 @@
 # Changes
 
+## 0.14.0 (2026-12-25)
+
+A search for ways to get past Yamori, and for lines that get lost. Everything that was found is in the [issues](https://github.com/garmoths/yamori/issues); this version fixes the serious part.
+
+Detection:
+
+- One invalid sequence such as `%zz` in a request no longer hides the rest of it from the rules, and arguments that auditd splits into parts are read completely
+- `message repeated 11 times` counts as eleven failed logins (#1)
+- Servers that accept only SSH keys notice when someone tries account after account (#2)
+- Attempts from different addresses of one IPv6 /64 network count together (#13)
+- 21 new rules, 288 in all: cross-site scripting, command injection, Shellshock, Spring4Shell, cloud keys, PHP wrappers and secret files on web servers (#15); reverse shells, downloads passed to a shell, SSH keys, setuid programs, deleted history, containers with access to the host and miners on Linux (#16); cron jobs (#17), administrator groups (#18) and `su` (#3)
+
+Logs:
+
+- After a rotation while the agent was stopped, the rest of the old file is sent first. Nothing is lost either when a log is emptied in place and grows quickly (#22, #23)
+- When a proxy calls a request too large, the agent sends smaller ones (#24)
+- Network devices whose messages begin with a date or a counter can send over TCP (#27)
+- More time formats: numbers since 1970, offsets without a colon, fractions of a second (#7, #8). Access logs with the site name in front (#5)
+
+Server:
+
+- Text with a backslash, a quote or `<` can be searched by copying it, and values in lists are found (#28, #29)
+- Alerts that wait to be sent are sent before the server stops (#34)
+- `/healthz` answers 503 when nothing can be stored (#39)
+- A right password without the second step is in the audit log, and raises an alert if the sign-in is not finished within five minutes (#46)
+- Machines disappear from the list with their last event, and one syslog sender can add at most 500 names a day (#37)
+- `token add` and other commands no longer create a new database in the wrong directory (#40). The API refuses unknown filter values (#49)
+- No page is wider than a phone any more, and checkboxes and timeline marks are easier to hit (#51, #52)
+
 ## 0.13.0 (2026-12-25)
 
 The program is now called Yamori, and it has a logo. A yamori (家守) is the small gecko that lives on Japanese houses; its name means "protector of the house". Up to 0.12.0 it was called Nazar.

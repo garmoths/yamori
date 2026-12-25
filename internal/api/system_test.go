@@ -99,3 +99,38 @@ func TestDiskAlertOnce(t *testing.T) {
 	}
 	e.stored(2)
 }
+
+func TestHealth(t *testing.T) {
+	e := setup(t)
+	if c, b := e.as("").do("GET", "/healthz", ""); c != 200 || b != "ok\n" {
+		t.Errorf("%d %q", c, b)
+	}
+	e.store.Close()
+	if c, b := e.as("").do("GET", "/healthz", ""); c != 503 || b != "database\n" {
+		t.Errorf("without a database: %d %q", c, b)
+	}
+}
+
+func TestAlertFiltersAreChecked(t *testing.T) {
+	c := setup(t).as("viewer")
+	for q, want := range map[string]int{"status=active&level=high": 200, "status=&level=": 200, "status=false_positive": 200, "status=nonsense": 400, "level=xx": 400} {
+		if code, b := c.do("GET", "/api/v1/alerts?"+q, ""); code != want {
+			t.Errorf("%s: %d %s", q, code, b)
+		}
+	}
+}
+
+// Someone who knows the password but never enters the code is reported, once.
+func TestHalfwaySignIn(t *testing.T) {
+	var h halfway
+	got := make(chan string, 9)
+	h.begin("attacker", 20*time.Millisecond, func() { got <- "attacker" })
+	h.begin("attacker", time.Millisecond, func() { got <- "twice" })
+	h.begin("owner", 20*time.Millisecond, func() { got <- "owner" })
+	h.end("owner")
+	h.end("nobody")
+	time.Sleep(200 * time.Millisecond)
+	if len(got) != 1 || <-got != "attacker" || len(h.waiting) != 0 {
+		t.Errorf("%d more reports, %d still waiting", len(got), len(h.waiting))
+	}
+}

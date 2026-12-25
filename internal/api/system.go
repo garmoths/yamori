@@ -13,6 +13,22 @@ import (
 	"yamori/internal/store"
 )
 
+// health says whether logs can be stored at the moment. Anyone may ask, so it gives no details.
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	state := "ok"
+	if s.store.Ping(ctx) != nil {
+		state = "database"
+	} else if s.pipe.Broken() {
+		state = "storage"
+	}
+	if state != "ok" {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+	w.Write([]byte(state + "\n"))
+}
+
 // system describes the server itself, so that an administrator sees trouble before logs are lost.
 func (s *Server) system(w http.ResponseWriter, r *http.Request, _ store.User) error {
 	used, oldest, err := s.store.Usage(r.Context())

@@ -58,6 +58,7 @@ type Pipeline struct {
 	slots    chan struct{} // one per queued event
 	mu       sync.Mutex
 	closed   bool
+	broken   atomic.Bool // the last batch was not stored
 	done     chan struct{}
 }
 
@@ -73,11 +74,15 @@ func New(d *detect.Detector, sink Sink, capacity int, notify func([]detect.Alert
 // Detector returns the active detector.
 func (p *Pipeline) Detector() *detect.Detector { return p.detector.Load() }
 
-// SetDetector swaps rules at run time. Correlation windows start empty.
+// SetDetector swaps rules at run time. A detector made by detect.Replace keeps what the
+// correlations that did not change have counted.
 func (p *Pipeline) SetDetector(d *detect.Detector) { p.detector.Store(d) }
 
 // Enrich sets a function that completes each event before detection, always from one goroutine.
 func (p *Pipeline) Enrich(f func(*event.Event)) { p.enrich.Store(&f) }
+
+// Broken reports whether storing failed the last time.
+func (p *Pipeline) Broken() bool { return p.broken.Load() }
 
 // Depth is the number of events waiting.
 func (p *Pipeline) Depth() int { return len(p.slots) }
@@ -148,6 +153,7 @@ func (p *Pipeline) run() {
 			p.Stats.Failed.Add(int64(n))
 			slog.Error("stream position not readable", "err", err)
 		}
+		p.broken.Store(err != nil)
 		for _, it := range items {
 			it.done <- err
 		}

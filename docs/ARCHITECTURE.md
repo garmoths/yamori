@@ -113,7 +113,7 @@
 
 - "Stored" means handed to the operating system. SQLite runs with `synchronous=NORMAL`, so a power failure, unlike a process crash, can lose the most recent transactions.
 - Repeats are only recognized for senders that give a position, as `yamori ship` does. Other clients that retry can create duplicates.
-- Correlation windows live in memory and start empty after a restart or a rule reload.
+- Correlation windows live in memory and start empty after a restart. A rule change only empties those that it concerns.
 - Someone with both the database and `audit.key` can rewrite the audit log. Removing entries from its end is only visible if you compare the printed head with a copy kept elsewhere.
 - Syslog lines without a time zone are read in the server's time zone.
 - Not every Sigma feature is supported: aggregation expressions, `expand` and field mapping pipelines are missing. The mapping of Windows event logs to rule categories is built in.

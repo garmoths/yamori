@@ -114,6 +114,9 @@ func TestTransientStorageErrorIsRetried(t *testing.T) {
 	p := New(detector(t), s, 10, nil)
 	p.Submit(batch(3))
 	p.Close()
+	if p.Broken() {
+		t.Error("still called broken after storing worked")
+	}
 	if s.events != 3 || p.Stats.Failed.Load() != 0 {
 		t.Errorf("stored %d, failed %d", s.events, p.Stats.Failed.Load())
 	}

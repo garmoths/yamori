@@ -7,6 +7,7 @@
 package query
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -105,7 +106,7 @@ func lex(q string) ([]token, error) {
 				i++
 			}
 			word := string(rs[start:i])
-			if i < len(rs) && strings.ContainsRune(":=<>", rs[i]) && fieldName.MatchString(word) {
+			if i < len(rs) && strings.ContainsRune(":=<>", rs[i]) && fieldName.MatchString(word) && !location(rs[i:]) {
 				t := token{kind: 'w', field: word, op: string(rs[i])}
 				i++
 				if (t.op == "<" || t.op == ">") && i < len(rs) && rs[i] == '=' {
@@ -144,6 +145,12 @@ func lex(q string) ([]token, error) {
 		}
 	}
 	return out, nil
+}
+
+// location reports whether a word goes on like C:\Windows or https://example.com, which is
+// text to look for and not a field with a value.
+func location(rest []rune) bool {
+	return len(rest) > 1 && rest[0] == ':' && (rest[1] == '\\' || len(rest) > 2 && rest[1] == '/' && rest[2] == '/')
 }
 
 type parser struct {
@@ -230,10 +237,14 @@ func (p *parser) unary() (string, error) {
 	return out, nil
 }
 
+// inList compares each value of a field that holds several, such as the addresses in a DNS answer.
+const inList = "json_type(fields, ?)='array' AND EXISTS (SELECT 1 FROM json_each(fields, ?) WHERE CAST(value AS TEXT)"
+
 func (p *parser) term(t token) (string, error) {
 	if t.field == "" {
-		pat := "%" + escapeLike(t.val) + "%"
-		p.args = append(p.args, pat, pat)
+		// Fields are stored as JSON, where a quote, a backslash or "<" is written differently.
+		inside, _ := json.Marshal(t.val)
+		p.args = append(p.args, "%"+escapeLike(t.val)+"%", "%"+escapeLike(string(inside[1:len(inside)-1]))+"%")
 		return `(message LIKE ? ESCAPE '\' OR fields LIKE ? ESCAPE '\')`, nil
 	}
 	expr, text := t.field, t.field
@@ -258,13 +269,22 @@ func (p *parser) term(t token) (string, error) {
 	case !t.quote && t.val == "*":
 		return "(" + expr + " IS NOT NULL)", nil
 	case !t.quote && strings.Contains(t.val, "*"):
-		p.args = append(p.args, strings.ReplaceAll(escapeLike(t.val), "*", "%"))
+		pat := strings.ReplaceAll(escapeLike(t.val), "*", "%")
+		p.args = append(p.args, pat)
+		if inJSON {
+			p.args = append(p.args, path, path, pat)
+			return "(" + text + ` LIKE ? ESCAPE '\' OR ` + inList + ` LIKE ? ESCAPE '\'))`, nil
+		}
 		return "(" + text + ` LIKE ? ESCAPE '\')`, nil
 	case inJSON && !t.quote && (t.val == "true" || t.val == "false"):
 		p.args = append(p.args, t.val, path, t.val)
 		return "(" + text + " = ? COLLATE NOCASE OR json_type(fields, ?) = ?)", nil
 	}
 	p.args = append(p.args, t.val)
+	if inJSON {
+		p.args = append(p.args, path, path, t.val)
+		return "(" + text + " = ? COLLATE NOCASE OR " + inList + " = ? COLLATE NOCASE))", nil
+	}
 	return "(" + text + " = ? COLLATE NOCASE)", nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -96,5 +97,30 @@ func TestAddressRules(t *testing.T) {
 	w, _ := New("http://127.0.0.1:1/secret", "high")
 	if err := w.post(context.Background(), nil); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("error leaks the address: %v", err)
+	}
+}
+
+// An alert that waits for others must still arrive when the program ends.
+func TestWaitingAlertsAreSentAtTheEnd(t *testing.T) {
+	got := make(chan string, 9)
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- string(b)
+	}))
+	defer hs.Close()
+	w, err := New(hs.URL, "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	w.Add([]detect.Alert{{ID: "a", Level: "high", Title: "First"}})
+	time.Sleep(50 * time.Millisecond)
+	w.Add([]detect.Alert{{ID: "b", Level: "high", Title: "Second"}})
+	stop()
+	<-done
+	if s := recv(t, got); !strings.Contains(s, "First") || !strings.Contains(s, "Second") || len(got) != 0 {
+		t.Errorf("%q", s)
 	}
 }

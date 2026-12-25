@@ -13,6 +13,7 @@ import (
 	"yamori/internal/incident"
 	"yamori/internal/query"
 	"yamori/internal/risk"
+	"yamori/internal/sigma"
 	"yamori/internal/store"
 )
 
@@ -28,6 +29,12 @@ func (s *Server) alerts(w http.ResponseWriter, r *http.Request, _ store.User) er
 		Assignee: q.Get("assignee"), Text: q.Get("q"), Limit: limit(r, 200, 1000), Urgent: q.Get("sort") == "urgent", Fold: q.Get("fold") == "1"}
 	if len(aq.Text) > 200 {
 		return fail(http.StatusBadRequest, "search text is too long")
+	}
+	if st := aq.Status; st != "" && st != "active" && !slices.Contains(store.AlertStatuses, st) {
+		return fail(http.StatusBadRequest, "status must be active, "+strings.Join(store.AlertStatuses, ", "))
+	}
+	if aq.Level != "" && !slices.Contains(sigma.Levels, aq.Level) {
+		return fail(http.StatusBadRequest, "level must be one of "+strings.Join(sigma.Levels, ", "))
 	}
 	as, err := s.store.Alerts(r.Context(), aq)
 	if err != nil {

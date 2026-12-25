@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -150,6 +151,14 @@ func listenUntil(ctx context.Context, o options) error {
 	}
 
 	srv := api.New(cfg, st)
+	if hook != nil {
+		quit, done := context.WithCancel(context.Background())
+		var running sync.WaitGroup
+		running.Go(func() { hook.Run(quit) })
+		defer running.Wait()
+		defer done()
+	}
+	defer srv.FinishNotifications() // after the pipeline closes, which can raise the last alerts
 	pipe := pipeline.New(detect.New(engine), st, o.queue, srv.Notify)
 	defer pipe.Close() // runs before st.Close, so queued events are stored
 	if err := srv.Attach(pipe, manager); err != nil {
@@ -177,9 +186,6 @@ func listenUntil(ctx context.Context, o options) error {
 	go srv.WatchDisk(ctx, time.Minute, disk.Space)
 	go srv.WatchLists(ctx, time.Minute)
 	go srv.WatchAgents(ctx, 30*time.Second, 5*time.Minute)
-	if hook != nil {
-		go hook.Run(ctx)
-	}
 
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}

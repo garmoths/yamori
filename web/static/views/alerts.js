@@ -35,7 +35,7 @@ export function alerts({ params, path, go, user, changed }) {
       if (a.similar) return h('div', { class: 'alert many', role: 'listitem', 'data-key': a.rule_id }, h('a', { href: `#/alerts?${query({ rule: a.rule_id })}` }, severity(a.level, false), h('span', { class: 'grow' }, h('strong', {}, t(a.title)), h('small', {}, `${count(a.similar)} ${t('similar alerts, show them')}`)),
         h('span', { class: 'end' }, h('time', { class: 'dim num', title: stamp(a.last_seen) }, ago(a.last_seen)), icon('chevron'))));
       const row = h('div', { class: `alert${a.id === id ? ' on' : ''}${!first && !seen.has(a.id) ? ' fresh' : ''}${active(a) ? '' : ' done'}`, role: 'listitem', 'data-key': a.id },
-        may && h('input', { type: 'checkbox', checked: chosen.has(a.id), 'aria-label': `${t('Select alert')}: ${t(a.title)}`, onchange: () => toggle(a.id) }),
+        may && h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: chosen.has(a.id), 'aria-label': `${t('Select alert')}: ${t(a.title)}`, onchange: () => toggle(a.id) })),
         h('a', { href: `#/alerts/${a.id}?${query()}`, 'aria-current': a.id === id ? 'true' : null }, severity(a.level, false), h('span', { class: 'grow' }, h('strong', {}, t(a.title)), h('small', { class: 'mono' }, who(a))),
           h('span', { class: 'end' }, h('time', { class: 'dim num', title: stamp(a.last_seen) }, ago(a.last_seen)), h('span', { class: 'row' }, a.count > 1 && h('small', { class: 'num dim' }, `×${count(a.count)}`), a.status !== 'open' && h('i', { class: `dot dot-${a.status}`, title: t(cap(a.status)) }), a.assignee && avatar(a.assignee)))));
       return row;

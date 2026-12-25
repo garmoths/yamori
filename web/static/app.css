@@ -42,7 +42,7 @@ main:focus { outline: 0; }
 .mono { font-family: var(--mono); font-size: 13.5px; }
 .dim { color: var(--ink2); }
 .num { font-variant-numeric: tabular-nums; }
-.raw { overflow-wrap: anywhere; white-space: pre-wrap; }
+.raw { overflow-wrap: anywhere; white-space: pre-wrap; } pre.code { overflow-x: auto; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grow { flex: 1; min-width: 0; }
 .pad { padding: 16px 20px; }
@@ -85,14 +85,15 @@ textarea.field { resize: vertical; display: block; }
 .stack .field, .stack .hint { font-weight: 400; }
 .form { display: grid; gap: 16px; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 4px; transition: color var(--quick), text-decoration-color var(--quick); }
-.link:hover { color: var(--accent-hi); text-decoration-color: currentColor; }
+.link { min-height: 24px; } .link:hover { color: var(--accent-hi); text-decoration-color: currentColor; }
 .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .group.end { justify-content: flex-end; }
 kbd { display: inline-grid; place-items: center; min-width: 21px; height: 21px; padding: 0 5px; font: 500 12px/1 var(--mono); color: var(--ink2); background: var(--raised); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 6px; }
 .combo { display: inline-flex; gap: 3px; } .btn .combo { margin-right: -5px; } .btn kbd { min-width: 19px; height: 19px; font-size: 11.5px; }
 .btn.primary kbd { color: inherit; background: none; border-color: color-mix(in srgb, currentColor 45%, transparent); }
 @media (hover: none) { .btn .combo, .pills .combo, .mega .combo, .query .combo { display: none; } }
-input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 15px; height: 15px; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 16px; height: 16px; }
+.tick { display: grid; place-items: center; flex: none; width: 28px; height: 32px; margin: 0 -6px; cursor: pointer; } .tick input { margin: 0; cursor: inherit; }
 
 /* Header: sections, and below them the pages of the section, which stay in view */
 #app { min-height: 100vh; display: flex; flex-direction: column; }
@@ -145,7 +146,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .title h1 { overflow-wrap: anywhere; }
 .panel { background: var(--panel); border-radius: var(--r); box-shadow: var(--lift); margin-bottom: 16px; min-width: 0; }
-.panel > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 16px 20px 12px; }
+.panel > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 16px 20px 12px; } .panel > header > * { min-width: 0; max-width: 100%; }
 .pills { position: relative; display: inline-flex; padding: 3px; background: color-mix(in srgb, var(--ink) 9%, transparent); border-radius: 12px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .pills button { position: relative; height: 34px; padding: 0 14px; border: 0; background: none; border-radius: 9px; color: var(--ink2); font-weight: 500; cursor: pointer; white-space: nowrap; transition: color var(--quick); }
 .pills button:hover { color: var(--ink); }
@@ -233,6 +234,7 @@ a.item:hover .name { text-decoration: underline; text-underline-offset: 3px; }
 .wf-label strong { font-weight: 600; }
 .wf-label a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .mark { position: absolute; top: 50%; height: 14px; margin-top: -7px; min-width: 14px; border: 0; padding: 0; border-radius: 7px; box-shadow: 0 0 0 2px var(--panel); cursor: pointer; transition: opacity .2s, transform .35s var(--spring); }
+.mark::after, .switch::after { content: ""; position: absolute; inset: -5px 0; } /* easier to hit */
 .mark:hover { transform: scaleY(1.45); z-index: 1; }
 .mark.later, .edge.later { opacity: .14; } .node.later text { opacity: .35; } .node.later rect { stroke: var(--line); }
 .wf-head { position: absolute; inset: 28px 20px 16px; min-height: 0; pointer-events: none; border: 0 !important; }
@@ -294,7 +296,7 @@ a.node:hover rect, a.node:focus-visible rect { stroke: var(--accent); stroke-wid
 .alert + .alert { border-top: 1px solid var(--line); }
 .alert:hover { background: var(--hover); } .alert.on { background: var(--soft); }
 .alert::before { content: ""; position: absolute; left: 0; top: 50%; width: 4px; height: 0; border-radius: 0 4px 4px 0; background: var(--accent); transition: height .4s var(--spring), top .4s var(--spring); } .alert.on::before { height: 60%; top: 20%; }
-.alert > input { margin: 0 0 0 20px; flex: none; }
+.alert > .tick { margin: 0 -6px 0 14px; }
 .alert > a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 13px; padding: 12px 20px 12px 13px; } .alert > a:focus-visible { outline-offset: -3px; border-radius: 12px; }
 .alert .end { display: grid; justify-items: end; gap: 3px; font-size: 13.5px; }
 .alert .row { display: flex; align-items: center; gap: 6px; min-height: 14px; }

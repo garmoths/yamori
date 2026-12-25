@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -120,6 +121,17 @@ func flags(name string) (*flag.FlagSet, *string) {
 	return f, f.String("data", "data", "data directory")
 }
 
+// existing opens the database of a server. A new one in the wrong directory would look like
+// success: a token from it opens nothing.
+func existing(dir string) (*store.Store, error) {
+	if _, err := os.Stat(filepath.Join(dir, "yamori.db")); errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("there is no Yamori database in %q, name the data directory of the server with -data (%s after yamori install)", dir, serverData)
+	} else if err != nil {
+		return nil, err
+	}
+	return store.Open(dir)
+}
+
 func userAdd(args []string) error {
 	f, data := flags("user add")
 	name := f.String("name", "", "user name")
@@ -155,7 +167,7 @@ func userResetMFA(args []string) error {
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	st, err := store.Open(*data)
+	st, err := existing(*data)
 	if err != nil {
 		return err
 	}
@@ -190,7 +202,7 @@ func tokenAdd(args []string) error {
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	st, err := store.Open(*data)
+	st, err := existing(*data)
 	if err != nil {
 		return err
 	}
@@ -248,7 +260,7 @@ func threatImport(args []string) error {
 	if len(items) == 0 { // a failed download must not empty a list that works
 		return errors.New("no address, domain or file hash was found, the list was not changed")
 	}
-	st, err := store.Open(*data)
+	st, err := existing(*data)
 	if err != nil {
 		return err
 	}
@@ -305,7 +317,7 @@ func auditVerify(args []string) error {
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	st, err := store.Open(*data)
+	st, err := existing(*data)
 	if err != nil {
 		return err
 	}

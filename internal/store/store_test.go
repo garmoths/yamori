@@ -435,3 +435,40 @@ func TestAlertsFoldedAndUrgent(t *testing.T) {
 		}
 	}
 }
+
+// What is visible in an event can be searched by copying it.
+func TestSearchForVisibleText(t *testing.T) {
+	s := open(t)
+	var evs []*event.Event
+	for i, f := range []map[string]any{{"cmd": `C:\Windows\cmd.exe /c "dir & more"`}, {"uri": "/?q=<script>"}, {"ips": []any{"10.0.0.1", "10.0.0.20"}, "ports": []any{int64(80), int64(443)}},
+		{"ips": []any{"110.0.0.10"}, "ref": "https://example.com/a"}} {
+		evs = append(evs, &event.Event{ID: fmt.Sprint(i + 1), Time: t0.Add(time.Duration(i) * time.Millisecond), Received: t0, Message: "m", Fields: f})
+	}
+	if err := s.Save(ctx, evs, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{
+		`C:\Windows`: "1", `"C:\\Windows"`: "1", `"dir & more"`: "1", `"\"dir"`: "1", `<script>`: "2", `cmd:c:\windows*`: "1", `https://example.com/a`: "4", `ref:https://example.com/a`: "4",
+		"ips:10.0.0.1": "3", "ips:10.0.0.*": "3", "ips:*0.0.1*": "34", "-ips:10.0.0.1 ips:*": "4", "ports:443": "3", "ips:10.0.0.2": "", `C:\Linux`: "",
+	} {
+		if got := find(t, s, q); got != want {
+			t.Errorf("%s found %q, want %q", q, got, want)
+		}
+	}
+}
+
+// Machines disappear from the list together with their last event.
+func TestMachinesWithoutEventsAreForgotten(t *testing.T) {
+	s := open(t)
+	for i, at := range []time.Time{t0, t0.Add(48 * time.Hour)} {
+		if err := s.Save(ctx, []*event.Event{{ID: fmt.Sprint(i), Time: at, Received: at, Host: fmt.Sprint("h", i), Fields: map[string]any{}}}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Purge(ctx, t0.Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if hs, err := s.Hosts(ctx); err != nil || len(hs) != 1 || hs[0].Name != "h1" {
+		t.Errorf("%+v %v", hs, err)
+	}
+}

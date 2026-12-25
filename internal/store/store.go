@@ -572,13 +572,22 @@ func (s *Store) Purge(ctx context.Context, before time.Time) (int64, error) {
 		}
 		n, _ := res.RowsAffected()
 		if total += n; n < 5000 {
-			return total, nil
+			break
 		}
 	}
+	// A machine without events is only a name, and syslog senders choose names themselves.
+	_, err := s.w.ExecContext(ctx, `DELETE FROM hosts WHERE last_seen < ?`, before.UnixMicro())
+	return total, err
 }
 
 // LastBackup names the setting that holds the time of the last backup.
 const LastBackup = "last_backup"
+
+// Ping checks that the database answers.
+func (s *Store) Ping(ctx context.Context) error {
+	var n int
+	return s.r.QueryRowContext(ctx, `SELECT count(*) FROM settings`).Scan(&n)
+}
 
 // Dir returns the data directory.
 func (s *Store) Dir() string { return s.dir }
@@ -599,6 +608,9 @@ func (s *Store) Usage(ctx context.Context) (used int64, oldest time.Time, err er
 func (s *Store) Shrink(ctx context.Context, limit int64) (total int64, err error) {
 	for goal := limit; ; goal = limit / 10 * 9 {
 		used, _, err := s.Usage(ctx)
+		if err == nil && used <= goal && total > 0 {
+			_, err = s.w.ExecContext(ctx, `DELETE FROM hosts WHERE last_seen < (SELECT min(ts) FROM events)`)
+		}
 		if err != nil || used <= goal {
 			return total, err
 		}
