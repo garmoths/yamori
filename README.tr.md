@@ -23,15 +23,19 @@ Güvenlik izleme ürünlerinin çoğu ayrı sunucular ve bir uzman ister. Yamori
 
 ## Denemek için
 
-Go 1.27 veya daha yenisi gerekir.
+Apple işlemcili Mac'te:
 
 ```bash
-git clone https://github.com/garmoths/yamori.git
+curl -fL -o yamori https://github.com/garmoths/yamori/releases/latest/download/yamori-darwin-arm64 && chmod +x yamori && ./yamori demo
 ```
 
+Linux'ta (ARM için `amd64` yerine `arm64` yaz):
+
 ```bash
-cd yamori && go run ./cmd/yamori demo
+curl -fL -o yamori https://github.com/garmoths/yamori/releases/latest/download/yamori-linux-amd64 && chmod +x yamori && ./yamori demo
 ```
+
+Windows dosyası ve sağlama toplamları [sürümler sayfasında](https://github.com/garmoths/yamori/releases).
 
 Demo, taklit edilen bir saldırıyı oynatır ve http://127.0.0.1:8787 adresi için bir şifre yazar. Bilgisayarının dışına bağlanmaz.
 
@@ -60,3 +64,7 @@ sudo ./yamori check
 ## Durumu
 
 Geliştirme sürüyor. Kurulum programı henüz gerçek bir sunucuda değil, yalnızca taklit edilen bir sistemde denendi. Windows için ajan servisi henüz yok. Sürümler [CHANGELOG.md](CHANGELOG.md) dosyasında.
+
+## Lisans
+
+[Apache License 2.0](LICENSE). SigmaHQ kuralları Yamori'nin parçası değildir, yalnızca istenirse indirilir ve kendi lisansları vardır.

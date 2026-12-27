@@ -17,14 +17,22 @@ The screenshot shows the demo with its simulated traffic. There is a dark theme 
 
 ## Try the demo
 
-You need Go 1.27 or newer. There are no ready-made downloads yet.
+On a Mac with Apple silicon:
 
 ```bash
-git clone https://github.com/garmoths/yamori.git && cd yamori
+curl -fL -o yamori https://github.com/garmoths/yamori/releases/latest/download/yamori-darwin-arm64 && chmod +x yamori && ./yamori demo
 ```
 
+On Linux (for ARM, replace `amd64` with `arm64`):
+
 ```bash
-go run ./cmd/yamori demo
+curl -fL -o yamori https://github.com/garmoths/yamori/releases/latest/download/yamori-linux-amd64 && chmod +x yamori && ./yamori demo
+```
+
+The [releases page](https://github.com/garmoths/yamori/releases) also has a program for Windows, and checksums. With Go 1.27 or newer you can build it yourself:
+
+```bash
+git clone https://github.com/garmoths/yamori.git && cd yamori && go run ./cmd/yamori demo
 ```
 
 Open http://127.0.0.1:8787 and sign in with the password it prints. The demo replays an intrusion about once a minute, on simulated traffic in a temporary directory. It contacts nothing outside your machine.
@@ -51,11 +59,7 @@ Most security monitoring products want servers of their own and a specialist. Ya
 
 ## Use it on a server
 
-Build the program for Linux. It is one file without dependencies, so it can be copied to any Linux server:
-
-```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o yamori ./cmd/yamori
-```
+The Linux download above is one file without dependencies. Copy it to the server, or download it there.
 
 **Was this server attacked?** One command, no installation. It finds the system log, the web server and the audit log by itself and looks at the last day. It needs `sudo` to read those logs:
 
@@ -108,6 +112,10 @@ node --test web/*.mjs
 ```
 
 One test requires every alerting rule to fire on the simulated intrusion, so a rule cannot be added without an example that triggers it. The rules about Yamori itself are tested against a running server, those about web logins with written examples. The installation script runs in the tests with the real `curl` and `sh`, on an imitated system. The parsers, the `.evtx` reader, the rule compiler, the search language and the threat list reader are fuzzed in CI. While you work on the interface, `yamori demo -web web/static` serves it from disk.
+
+## License
+
+[Apache License 2.0](LICENSE). The rules of SigmaHQ are not part of Yamori. They are downloaded only if you choose a pack, and have their own license, the Detection Rule License 1.1.
 
 ## The name
 
