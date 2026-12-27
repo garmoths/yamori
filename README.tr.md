@@ -55,7 +55,7 @@ sudo ./yamori check
 - Kimsenin saldırmadığı bir Windows Server 2022'nin 242.133 kaydında önce 17, ayarlamadan sonra 3 yanlış alarm çıktı.
 - Sunucu yük altında 10 kez zorla kapatıldı: 600.000 satırda kayıp ve tekrar yok.
 
-Ölçümlerin ayrıntısı ve neyi göstermedikleri [İngilizce sayfada](README.md#measured-results).
+Ölçümlerin ayrıntısı ve neyi göstermedikleri [İngilizce sayfada](docs/RESULTS.md).
 
 ## Durumu
 
